@@ -121,6 +121,10 @@
   };
 
   var el = {};
+  var updateLog;
+  var codeSessions;
+  var codeConfig;
+  var codeEnvironment;
   var state = {
     view: null,
     page: 'home',
@@ -223,7 +227,7 @@
       setAccountsNotice('');
     }
     if (window.AegBridge && typeof window.AegBridge.send === 'function') {
-      window.AegBridge.send(kind, args || {});
+      return window.AegBridge.send(kind, args || {});
     }
   }
 
@@ -1021,9 +1025,12 @@
     if (el.usageView) {
       el.usageView.hidden = next !== 'usage';
     }
+    if (codeSessions) codeSessions.setActive(next === 'usage');
     if (el.settingsView) {
       el.settingsView.hidden = next !== 'settings';
     }
+    if (codeConfig) codeConfig.setActive(next === 'settings');
+    if (codeEnvironment) codeEnvironment.setActive(next === 'settings');
     el.aboutView.hidden = next !== 'about';
 
     el.navHome.classList.toggle('on', next === 'home');
@@ -3665,25 +3672,6 @@
 
   /* ---------- 日志 ---------- */
 
-  function renderLog(view) {
-    var lines = (Array.isArray(view.log) ? view.log : []).filter(function (line) {
-      return typeof line === 'string' && line;
-    }).slice(-MAX_LOG_LINES);
-
-    clear(el.logLines);
-    if (lines.length === 0) {
-      el.logLines.appendChild(make('p', 'log-empty', '暂无记录'));
-    } else {
-      lines.forEach(function (line) {
-        el.logLines.appendChild(make('p', 'log-line', line));
-      });
-    }
-
-    if (state.logOpen) {
-      el.logPanel.scrollTop = el.logPanel.scrollHeight;
-    }
-  }
-
   /* ---------- 忙碌状态 ---------- */
 
   function renderBusy(view) {
@@ -3745,7 +3733,7 @@
     renderTools(view);
     renderToolPicker(view);
     renderLineSourcePicker(view);
-    renderLog(view);
+    updateLog(view.log, false);
     renderBusy(view);
     renderAccounts(view);
     renderWatchdogAndAdvice(view);
@@ -4098,9 +4086,12 @@
     }
 
     var tokens = usage.tokens && typeof usage.tokens === 'object' ? usage.tokens : null;
+    var activeRange = (usage.range === '30d' || usage.range === '7d' || usage.range === 'today') ? usage.range : normalizeUsageRange(state.usageRange);
+    var insightsFormat = { tokens: formatTokens, count: formatCount, usd: formatUsd };
     if (!tokens || tokens.available !== true) {
       var reason = textOf(tokens && tokens.reason).trim() || '这台电脑上还没有 Claude Code 的使用记录';
       el.usageTokensBody.appendChild(make('p', 'usage-empty-text', reason));
+      if (tokens) window.AegUsageInsights(el.usageTokensBody, tokens, insightsFormat, activeRange);
       appendUsageClaudeLink();
       return;
     }
@@ -4139,6 +4130,9 @@
     var asOf = textOf(tokens.pricingAsOf).trim();
     el.usageTokensBody.appendChild(make('p', 'usage-token-tip',
       '缓存读取越多，重复内容花的额度越少。费用按 Anthropic 官方 API 价目表' + (asOf ? '（' + asOf + '）' : '') + '逐条估算，仅供参考；订阅套餐不按此金额收费。'));
+
+    window.AegUsageInsights(el.usageTokensBody, tokens, insightsFormat, activeRange);
+
 
     var models = (Array.isArray(tokens.models) ? tokens.models : []).filter(function (m) {
       return m && typeof m === 'object';
@@ -4180,7 +4174,6 @@
       el.usageTokensBody.appendChild(modelBlock);
     }
 
-    var activeRange = (usage.range === '30d' || usage.range === '7d' || usage.range === 'today') ? usage.range : normalizeUsageRange(state.usageRange);
     var days = (Array.isArray(tokens.days) ? tokens.days : []).filter(function (d) {
       return d && typeof d === 'object';
     });
@@ -4973,7 +4966,10 @@
       return;
     }
     if (message.type === 'reply') {
-      handleReply(message.reply);
+      var reply = message.reply;
+      if (reply && window.AegBridge && window.AegBridge.isLocalPanelRequestId
+          && window.AegBridge.isLocalPanelRequestId(reply.requestId)) return;
+      handleReply(reply);
     }
   }
 
@@ -5114,7 +5110,7 @@
       el.logPanel.hidden = !state.logOpen;
       el.logToggle.setAttribute('aria-expanded', state.logOpen ? 'true' : 'false');
       if (state.logOpen) {
-        el.logPanel.scrollTop = el.logPanel.scrollHeight;
+        updateLog(state.view && state.view.log, true);
       }
     });
     el.more.addEventListener('click', function () { toggleMenu(false); });
@@ -5777,11 +5773,15 @@
       el.accountsWorkspace.appendChild(el.accountsExpCard);
     }
 
+    updateLog = window.AegLogPanel(el.logPanel, el.logLines, MAX_LOG_LINES);
+    codeSessions = window.AegCodeSessions(byId('code-sessions'), send);
+    codeConfig = window.AegCodeConfig(byId('code-config'), send);
+    codeEnvironment = window.AegCodeEnvironment(byId('code-environment'), send);
     buildMenu();
     bindEvents();
     syncPageFromHash();
 
-    /* bridge.js 只分发 wizard/main/reply，后端确认消息在这里单独接收。 */
+    /* 后端确认和旧操作回执在这里单独接收。 */
     if (window.chrome && window.chrome.webview
         && typeof window.chrome.webview.addEventListener === 'function') {
       window.chrome.webview.addEventListener('message', onHostMessage);
@@ -5795,6 +5795,15 @@
   window.AegMain = {
     render: render,
     renderUsage: renderUsage,
+    receiveCodeSessionMessage: function (message) {
+      if (codeSessions) codeSessions.receive(message);
+    },
+    receiveCodeConfigMessage: function (message) {
+      if (codeConfig) codeConfig.receive(message);
+    },
+    receiveCodeEnvironmentMessage: function (message) {
+      if (codeEnvironment) codeEnvironment.receive(message);
+    },
     syncSharedBanners: syncSharedBanners,
     confirm: showBackendConfirm,
     reply: handleReply

@@ -61,7 +61,14 @@ public static class MonitorAutoStart
 
     /// <summary>Traffic watch state that rules out an automatic start (null snapshot: no watch, cannot tell).</summary>
     public static bool TrafficUnhealthy(TrafficSnapshot? snapshot)
-        => snapshot is null || snapshot.ControllerLost || snapshot.ViolationsInLastMinute > 0;
+        => snapshot is null || TrafficUnhealthy(snapshot.ControllerLost, snapshot.ViolationsInLastMinute);
+
+    /// <summary>自动启动只读控制器状态和最近违规，不读取流量明细。没有观察器时仍不启动。</summary>
+    public static bool TrafficWatchUnhealthy(TrafficWatch? watch)
+        => watch?.HealthSnapshot() is not TrafficHealth health || TrafficUnhealthy(health.ControllerLost, health.ViolationsLastMinute);
+
+    private static bool TrafficUnhealthy(bool controllerLost, int violationsLastMinute)
+        => controllerLost || violationsLastMinute > 0;
 
     /// <summary>
     /// A Claude Desktop that was not started by Aegis is handled on its own (closed in builtin mode, only

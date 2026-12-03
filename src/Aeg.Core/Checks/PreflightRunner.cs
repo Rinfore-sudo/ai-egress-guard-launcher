@@ -51,7 +51,6 @@ public static class PreflightRunner
         bool accountRecovery = false, bool protectionRecovery = false, CheckResult? reusedPf20 = null, CheckResult? reusedPf24 = null)
     {
         if (config.Clash.Mode == "builtin") GuardConfigStore.Refresh(config);
-        var apps = ProtectedAppResolver.Resolve(config, facts);
 
         MihomoClient? client = null;
         string? version = null;
@@ -87,7 +86,7 @@ public static class PreflightRunner
                 ReusedPf20 = accountRecovery ? null : reusedPf20,
                 ReusedPf24 = reusedPf24
             };
-            var measured = Preflight.Run(ctx);
+            var (measured, apps) = Preflight.RunWithApps(ctx);
             var results = completionGate ? ApplyCompletionGate(config, measured) : measured;
             return new PreflightOutcome(results, apps, version, controllerError, ctx.ProbeObserved, ctx.EgressSummary, ctx.EgressTimeZone, ctx.DesktopUpdates);
         }

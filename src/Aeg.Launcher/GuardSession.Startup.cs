@@ -97,7 +97,7 @@ internal sealed partial class GuardSession
             accountSwitching || recoveryFailed || Aeg.Core.Accounts.AccountTransaction.BlocksRelease(out _),
             _controller.InMaintenanceAny, _controller.DesktopUpdate.View?.State == "working",
             check is not null && ReferenceEquals(check, _monitorAutoFailedFor),
-            _protectionDisarmed, MonitorAutoStart.TrafficUnhealthy(_controller.Watch?.Snapshot()));
+            _protectionDisarmed, MonitorAutoStart.TrafficWatchUnhealthy(_controller.Watch));
     }
 
     /// <summary>

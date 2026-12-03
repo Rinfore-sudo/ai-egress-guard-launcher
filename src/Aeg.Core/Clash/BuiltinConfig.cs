@@ -89,12 +89,20 @@ public static class BuiltinConfig
             { "profile", new YamlMappingNode { { "store-selected", Flag(false) }, { "store-fake-ip", Flag(false) } } },
             { "proxies", new YamlSequenceNode(nodes.Nodes) }
         };
-        YamlMappingNode Group(string name, IEnumerable<string> members) => new()
-        { { "name", Text(name) }, { "type", Text("select") }, { "proxies", Strings(members) } };
+        YamlMappingNode Group(string name, IEnumerable<string> members, bool rejectWhenEmpty = false)
+        {
+            var group = new YamlMappingNode
+                { { "name", Text(name) }, { "type", Text("select") }, { "proxies", Strings(members) } };
+            // 固定的自带内核缺省会用相当于直连的 COMPATIBLE；保护组空时必须拒绝。
+            if (rejectWhenEmpty) group.Add("empty-fallback", Text("REJECT"));
+            return group;
+        }
         root.Add("proxy-groups", new YamlSequenceNode(
-            Group(ClashProvisioner.PinnedGroupName, [nodes.Names.Contains(config.Mihomo.PinnedEgress, StringComparer.Ordinal) ? config.Mihomo.PinnedEgress : "REJECT"]),
+            Group(ClashProvisioner.PinnedGroupName,
+                [nodes.Names.Contains(config.Mihomo.PinnedEgress, StringComparer.Ordinal) ? config.Mihomo.PinnedEgress : "REJECT"],
+                rejectWhenEmpty: true),
             // Keep the listener closed until the owner has restored and verified runtime state.
-            Group(ClashProvisioner.ProtectedGroupName, ["REJECT", ClashProvisioner.PinnedGroupName]),
+            Group(ClashProvisioner.ProtectedGroupName, ["REJECT", ClashProvisioner.PinnedGroupName], rejectWhenEmpty: true),
             Group(ClashProvisioner.ProbeGroupName, new[] { "REJECT" }.Concat(nodes.Names)),
             Group(ClashProvisioner.ToolsGroupName, new[] { "DIRECT" }.Concat(nodes.Names))));
         YamlMappingNode Listener(ListenerSpec spec, string? proxy)

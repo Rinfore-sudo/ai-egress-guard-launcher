@@ -187,6 +187,43 @@ internal static partial class Program
             TestW62();
             Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
         }
+        // W63：仅运行本地合成夹具，不接触生产代理、防火墙或用户流量记录。
+        if (args.Length == 1 && args[0] == "--w63")
+        {
+            TestW63Monitor();
+            TestW63Traffic();
+            Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
+        }
+        // W64：只运行合成会话和前端命令契约，不启动 Claude。
+        if (args.Length == 1 && args[0] == "--w64")
+        {
+            TestW64Sessions();
+            TestW64SessionCommands();
+            TestW64Launch();
+            Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
+        }
+        // W65：配置清单和预设操作仅访问显式的临时测试目录。
+        if (args.Length == 1 && args[0] == "--w65")
+        {
+            TestW65Inventory();
+            TestW65Presets();
+            Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
+        }
+        // W66：使用合成用量和环境变量夹具，不访问真实注册表。
+        if (args.Length == 1 && args[0] == "--w66")
+        {
+            TestW66Usage();
+            TestW66Environment();
+            Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
+        }
+        // W67：验证对比后采纳的配置和启动加固，只用合成输入，不启动本机程序。
+        if (args.Length == 1 && args[0] == "--w67")
+        {
+            TestW67Fallback();
+            TestW67Resume();
+            TestW67Config();
+            Console.WriteLine($"通过 {_passed}，失败 {_failed}"); return _failed == 0 ? 0 : 1;
+        }
         if (args.Length == 1 && args[0] == "--usage")
         {
             TestUsage();
@@ -275,6 +312,11 @@ internal static partial class Program
         TestW32();
         TestUsage();
         TestW43A(); TestW43B(); TestW43C(); TestW43D(); TestW43E();
+        TestW63Monitor(); TestW63Traffic();
+        TestW64Sessions(); TestW64SessionCommands(); TestW64Launch();
+        TestW65Inventory(); TestW65Presets();
+        TestW66Usage(); TestW66Environment();
+        TestW67Fallback(); TestW67Resume(); TestW67Config();
         TestProtectionW27();
         TestAccountsW26b();
         TestBrowserW26();

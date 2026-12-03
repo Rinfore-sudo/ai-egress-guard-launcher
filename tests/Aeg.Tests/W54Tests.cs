@@ -121,7 +121,6 @@ internal static partial class Program
         Check("w54 LightScript reports firewallReadOk/nrptReadOk and MonitorRunner avoids false isolation",
             factsCode.Contains("$facts.firewallReadOk", StringComparison.Ordinal)
             && factsCode.Contains("$facts.nrptReadOk", StringComparison.Ordinal)
-            && factsCode.Contains("using var result = ShellRunner.RunPowerShellJson", StringComparison.Ordinal)
             && monitorCode.Contains("\"firewallReadOk\"", StringComparison.Ordinal)
             && monitorCode.Contains("\"nrptReadOk\"", StringComparison.Ordinal));
 

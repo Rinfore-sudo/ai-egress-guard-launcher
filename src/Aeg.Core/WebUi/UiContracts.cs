@@ -23,7 +23,10 @@ public enum UiCommandKind
     RetryAccountRecovery, ResyncAccount, ReauthorizeDesktop, TestAccountLine, TestAccountLines, OpenAccountLogin, SetDesktopSwap, ConfirmIdentity, PrepareSwitch,
     GetNewHosts, SetHostRoute, OpenNewHostsDir, RefreshIpAdvice, RunExperiments, GetUsage,
     ListToolCandidates, AddToolCandidate, OpenToolsTerminal, CopyToolsProxy, SetAccountsEnabled, ConvertToBuiltin,
-    SetCodePrivacy, SetFailoverMode, WizardBack
+    SetCodePrivacy, SetFailoverMode, WizardBack,
+    GetCodeSessions, GetCodeTranscript, LaunchCodeProject,
+    GetCodeConfig, SaveCodePreset, ApplyCodePreset, RestoreCodePreset,
+    GetCodeEnvironment, ClearCodeEnvironment, RestoreCodeEnvironment, SetCodeConfigItem
 }
 
 public enum ProtectionState { NotSetUp, Checking, Protected, NeedsAttention, Disconnected, Isolated }
@@ -100,6 +103,20 @@ public static class CommandSchema
     // W46: the page names a picker entry by list id and position; paths never come from the page.
     private static readonly ArgRule[] ToolCandidateArgs = { new("list", true, 12, @"\A[0-9a-f]{12}\z"), new("index", true, 3, @"\A[0-9]{1,3}\z") };
     private static readonly ArgRule[] UsageArgs = { new("range", true, 5, @"\A(today|7d|30d)\z") };
+    // 键只能引用后端本轮列出的条目，不能把路径或命令行从网页传进来。
+    private static readonly ArgRule[] CodeTranscriptArgs = { new("key", true, 34, @"\As-[0-9a-f]{32}\z") };
+    private static readonly ArgRule[] CodeLaunchArgs = { new("key", true, 34, @"\A[ps]-[0-9a-f]{32}\z") };
+    private static readonly ArgRule[] CodePresetNameArgs = { new("name", true, 40, @"\A[^\p{Cc}\p{Cf}]{1,40}\z") };
+    private static readonly ArgRule[] CodePresetIdArgs = { new("id", true, 32, @"\A[0-9a-f]{32}\z") };
+    private static readonly ArgRule[] CodeEnvironmentArgs =
+    {
+        new("key", true, 24, @"\A(?:ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|ALL_PROXY|HTTP_PROXY|HTTPS_PROXY|NO_PROXY)\z")
+    };
+    private static readonly ArgRule[] CodeConfigItemArgs =
+    {
+        new("key", true, 34, @"\A[ms]-[0-9a-f]{32}\z"),
+        new("enabled", true, 5, @"\A(true|false)\z")
+    };
     private static readonly ArgRule[] CodePrivacyArgs =
     {
         new("key", true, 16, @"\A(telemetry|errorReporting|nonessential)\z"),
@@ -153,12 +170,20 @@ public static class CommandSchema
         UiCommandKind.SetHostRoute => SetHostRouteArgs,
         UiCommandKind.RunExperiments => ExperimentSuiteArgs,
         UiCommandKind.GetUsage => UsageArgs,
+        UiCommandKind.GetCodeTranscript => CodeTranscriptArgs,
+        UiCommandKind.LaunchCodeProject => CodeLaunchArgs,
+        UiCommandKind.SaveCodePreset => CodePresetNameArgs,
+        UiCommandKind.ApplyCodePreset => CodePresetIdArgs,
+        UiCommandKind.ClearCodeEnvironment or UiCommandKind.RestoreCodeEnvironment => CodeEnvironmentArgs,
+        UiCommandKind.SetCodeConfigItem => CodeConfigItemArgs,
         UiCommandKind.AddToolCandidate => ToolCandidateArgs,
         UiCommandKind.SetAccountsEnabled => MonitorArgs,
         UiCommandKind.SetCodePrivacy => CodePrivacyArgs,
         UiCommandKind.SetFailoverMode => FailoverModeArgs,
         UiCommandKind.CheckKyc or UiCommandKind.CancelKyc or UiCommandKind.OpenAccountLogin
-            or UiCommandKind.GetNewHosts or UiCommandKind.OpenNewHostsDir or UiCommandKind.RefreshIpAdvice => NoArgs,
+            or UiCommandKind.GetNewHosts or UiCommandKind.OpenNewHostsDir or UiCommandKind.RefreshIpAdvice
+            or UiCommandKind.GetCodeSessions or UiCommandKind.GetCodeConfig or UiCommandKind.RestoreCodePreset
+            or UiCommandKind.GetCodeEnvironment => NoArgs,
         _ => NoArgs
     };
 

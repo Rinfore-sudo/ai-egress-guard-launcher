@@ -1,3 +1,5 @@
+using Aeg.Core.Apps;
+using Aeg.Core.Usage;
 using Aeg.Core.WebUi;
 
 namespace Aeg.Launcher;
@@ -7,10 +9,15 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
     private readonly object sync = new();
     private readonly GuardSession session;
     private readonly WebConfirm confirm;
+    private readonly ClaudeCodeSessions codeSessions = new();
+    private readonly ClaudeInstructionPresets codePresets = new();
+    private readonly CodeEnvironmentInspector codeEnvironment = new();
+    private readonly ClaudeConfigSwitches codeConfigSwitches = new();
+    private Dictionary<string, string> codeConfigLabels = new(StringComparer.Ordinal);
     private readonly System.Threading.Timer timer;
     private Action<string>? post;
     private DateTime lastPush = DateTime.MinValue;
-    private bool disposed, operating, initialized, generationDirty = true;
+    private bool disposed, operating, initialized, readingCodeSessions, readingCodeConfig, generationDirty = true;
     private string? pendingLaunch;
     private string? operationText;
     private long generation = 1;
@@ -63,6 +70,23 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
                 });
                 return;
             }
+            if (command.Kind is UiCommandKind.GetCodeSessions or UiCommandKind.GetCodeTranscript)
+            {
+                if (readingCodeSessions) { Reply(command, false, "正在读取本地会话，请稍后重试"); return; }
+                readingCodeSessions = true;
+                _ = Task.Run(() => ReadCodeSessions(command));
+                return;
+            }
+            if (command.Kind is UiCommandKind.GetCodeConfig or UiCommandKind.GetCodeEnvironment)
+            {
+                // 确认期间保留原扫描所依据的状态，不用后台新值更新待确认操作。
+                if (operating)
+                { Reply(command, false, "当前操作尚未完成，请稍后再扫描"); return; }
+                if (readingCodeConfig) { Reply(command, false, "正在读取本地配置，请稍后重试"); return; }
+                readingCodeConfig = true;
+                _ = Task.Run(() => ReadCodeConfig(command));
+                return;
+            }
             if (command.Kind == UiCommandKind.CheckKyc)
             {
                 if (operating || !session.KycView().Available || session.KycView().Running) { Reply(command, false, session.KycView().Reason ?? "KYC 检查正在进行"); return; }
@@ -100,11 +124,35 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
                 return;
             }
             if (operating || session.Snapshot.Busy is not null) { Reply(command, false, "当前操作尚未完成，请稍后再试"); return; }
+            if (readingCodeConfig && (command.Kind is UiCommandKind.ClearCodeEnvironment or UiCommandKind.RestoreCodeEnvironment
+                or UiCommandKind.SetCodeConfigItem))
+            { Reply(command, false, "正在读取本地配置，请等扫描结束后重试"); return; }
             Run(async () =>
             {
                 switch (command.Kind)
                 {
                     case UiCommandKind.Launch: await session.LaunchAsync(command.Args["target"]); break;
+                    case UiCommandKind.LaunchCodeProject:
+                        try
+                        {
+                            var launch = await session.LaunchCodeSelectionAsync(() => codeSessions.ResolveLaunch(command.Args["key"]));
+                            var started = launch == LaunchResult.Started;
+                            Reply(command, started, started ? null : "未能启动，请刷新本地会话或检查保护状态");
+                        }
+                        catch { Reply(command, false, "未能启动本地项目"); }
+                        return;
+                    case UiCommandKind.SaveCodePreset:
+                    case UiCommandKind.ApplyCodePreset:
+                    case UiCommandKind.RestoreCodePreset:
+                        WriteCodePreset(command);
+                        return;
+                    case UiCommandKind.ClearCodeEnvironment:
+                    case UiCommandKind.RestoreCodeEnvironment:
+                        WriteCodeEnvironment(command);
+                        return;
+                    case UiCommandKind.SetCodeConfigItem:
+                        WriteCodeConfigItem(command);
+                        return;
                     case UiCommandKind.Recheck: await session.RecheckAsync(); break;
                     case UiCommandKind.Repair: await session.RepairAsync(); break;
                     case UiCommandKind.ReauthorizeDesktop:
@@ -189,12 +237,120 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
             }, command, command.Kind switch {
                 UiCommandKind.Recheck => "正在检查…", UiCommandKind.Repair => "正在修复…",
                 UiCommandKind.PrepareSwitch => "正在检查线路…",
-                UiCommandKind.Launch => session.CanReuseRecentCheck() ? "正在启动…" : "正在检查并准备启动…", UiCommandKind.TestToolsExit => "正在测速…",
+                UiCommandKind.Launch or UiCommandKind.LaunchCodeProject => session.CanReuseRecentCheck() ? "正在启动…" : "正在检查并准备启动…", UiCommandKind.TestToolsExit => "正在测速…",
                 UiCommandKind.AddToolProgram or UiCommandKind.RemoveToolProgram or UiCommandKind.SetToolsRestrict or UiCommandKind.AddToolCandidate => "正在更新开发工具出口…",
                 UiCommandKind.ListToolCandidates => "正在查找电脑上的程序…",
                 _ => "正在处理…"
             });
         }
+    }
+    private void ReadCodeSessions(UiCommand command)
+    {
+        string? result = null;
+        try
+        {
+            result = command.Kind == UiCommandKind.GetCodeSessions
+                ? MainMessages.CodeSessions(command.RequestId, codeSessions.ReadRecent())
+                : MainMessages.CodeTranscript(command.RequestId, codeSessions.ReadTranscript(command.Args["key"]));
+        }
+        catch { /* 会话读取失败只反馈概况，不把路径、正文或异常写入日志。 */ }
+        lock (sync)
+        {
+            readingCodeSessions = false;
+            if (disposed) return;
+            if (result is null) Reply(command, false, "无法读取本地会话");
+            else post?.Invoke(result);
+        }
+    }
+
+    private void ReadCodeConfig(UiCommand command)
+    {
+        string? result = null;
+        Dictionary<string, string>? labels = null;
+        try
+        {
+            if (command.Kind == UiCommandKind.GetCodeEnvironment)
+                result = MainMessages.CodeEnvironment(command.RequestId, codeEnvironment.Read(session.CodeProtectedListenerPort));
+            else
+            {
+                var inventory = codeConfigSwitches.Read(session.CodeConfiguration);
+                labels = new(StringComparer.Ordinal);
+                foreach (var entry in inventory.Servers)
+                    if (entry.CanToggle && entry.Key is { Length: > 0 } key) labels[key] = "本地 Desktop MCP「" + entry.Name + "」";
+                foreach (var entry in inventory.Skills)
+                    if (entry.CanToggle && entry.Key is { Length: > 0 } key) labels[key] = "个人 Skill「" + entry.Name + "」";
+                result = MainMessages.CodeConfig(command.RequestId, new { inventory, presets = codePresets.Read() });
+            }
+        }
+        catch { /* 不把本地配置路径或内容加入日志。 */ }
+        lock (sync)
+        {
+            readingCodeConfig = false;
+            if (disposed) return;
+            if (command.Kind == UiCommandKind.GetCodeConfig) codeConfigLabels = result is null ? new(StringComparer.Ordinal) : labels!;
+            if (result is null) Reply(command, false, "无法读取本地 Claude 配置");
+            else post?.Invoke(result);
+        }
+    }
+
+    private void WriteCodeConfigItem(UiCommand command)
+    {
+        try
+        {
+            var key = command.Args["key"];
+            string? label;
+            lock (sync) label = codeConfigLabels.GetValueOrDefault(key);
+            if (label is null) { Reply(command, false, "此项已变化，请刷新配置清单"); return; }
+            var enabled = command.Args["enabled"] == "true";
+            var action = enabled ? "恢复" : key.StartsWith("s-", StringComparison.Ordinal) ? "隐藏" : "停用";
+            if (!confirm.Request($"将{action}{label}。只更改已核对的本地配置，并在写入前加密备份；不探测或启动任何 MCP 服务。",
+                new GuardPrompt(action + "本地配置？", Warning: true, DefaultNo: true, OkText: "备份并" + action)))
+            { Reply(command, false, "已取消，配置未更改"); return; }
+            var result = codeConfigSwitches.SetEnabled(key, enabled, session.CodeConfiguration);
+            Reply(command, result.Ok, result.Message);
+        }
+        catch { Reply(command, false, "未能更新本地配置，请刷新后重试"); }
+    }
+
+    private void WriteCodePreset(UiCommand command)
+    {
+        try
+        {
+            if (command.Kind != UiCommandKind.SaveCodePreset)
+            {
+                var restore = command.Kind == UiCommandKind.RestoreCodePreset;
+                if (!confirm.Request("先备份当前文件，再更改全局 CLAUDE.md。内容会影响后续 Claude Code 会话，不改代理或 MCP 设置。",
+                    new GuardPrompt(restore ? "恢复上一份全局指令？" : "切换全局指令预设？",
+                        DefaultNo: true, OkText: restore ? "备份并恢复" : "备份并切换")))
+                { Reply(command, false, "已取消，配置未更改"); return; }
+            }
+            var result = command.Kind switch
+            {
+                UiCommandKind.SaveCodePreset => codePresets.SaveCurrent(command.Args["name"]),
+                UiCommandKind.ApplyCodePreset => codePresets.Apply(command.Args["id"]),
+                _ => codePresets.Restore()
+            };
+            Reply(command, result.Ok, result.Message);
+        }
+        catch { Reply(command, false, "未能更新全局指令，请检查本地文件后再试"); }
+    }
+
+    private void WriteCodeEnvironment(UiCommand command)
+    {
+        var key = command.Args["key"];
+        var restore = command.Kind == UiCommandKind.RestoreCodeEnvironment;
+        try
+        {
+            if (!confirm.Request(restore
+                    ? "只在同名用户变量目前不存在时恢复备份。新开的终端和其他应用可能受影响。"
+                    : "先加密备份，再清理这个用户变量。不改系统变量；新开的终端和其他应用可能受影响。",
+                new GuardPrompt(restore ? $"恢复用户变量 {key}？" : $"清理用户变量 {key}？",
+                    Warning: true, DefaultNo: true, OkText: restore ? "恢复备份" : "备份并清理")))
+            { Reply(command, false, "已取消，变量未更改"); return; }
+            var result = restore ? codeEnvironment.RestoreUser(key) : codeEnvironment.ClearUser(key, session.CodeProtectedListenerPort);
+            Reply(command, result.Ok, result.Message);
+        }
+        catch { Reply(command, false, "未能更新用户变量，请重新检查"); }
     }
     internal void Send(string message) { lock (sync) { if (!disposed) post?.Invoke(message); } }
     internal void RequestLaunch(string target)

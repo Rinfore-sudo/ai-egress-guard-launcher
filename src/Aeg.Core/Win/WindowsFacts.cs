@@ -221,10 +221,7 @@ $facts | ConvertTo-Json -Depth 8
     /// while starting other work (probes, controller calls) without invalidating the reader.
     /// </summary>
     public static JsonDocument Facts(int timeoutMs = 90000)
-    {
-        using var source = Collect(timeoutMs);
-        return JsonDocument.Parse(source.RootElement.GetRawText());
-    }
+        => Collect(timeoutMs);
 
     /// <summary>
     /// Just the invariants the runtime monitor reads. The full snapshot takes ~13s on this
@@ -238,8 +235,8 @@ $facts | ConvertTo-Json -Depth 8
     public static JsonDocument FactsLight(IReadOnlyList<string> protectedPaths, int timeoutMs = 30000)
     {
         using var spec = LockedTempFile.CreateJson("aeg-facts-", new { paths = protectedPaths }, GuardConfig.JsonOptions);
-        using var result = ShellRunner.RunPowerShellJson(LightScript, spec.Path, timeoutMs);
-        return JsonDocument.Parse(result.RootElement.GetRawText());
+        // 解析后的文档不依赖临时文件；直接交给调用方释放，无需再次序列化和解析。
+        return ShellRunner.RunPowerShellJson(LightScript, spec.Path, timeoutMs);
     }
 
     private const string LightScript = """

@@ -33,6 +33,8 @@ internal sealed partial class GuardSession : IDisposable
 {
     private IDisposable? _builtinHost;
     private readonly GuardConfig _config;
+    internal int CodeProtectedListenerPort => _config.Mihomo.ProtectedListener.Port;
+    internal GuardConfig CodeConfiguration => _config;
     private readonly GuardController _controller;
     private readonly AuditLog _audit;
     private readonly IGuardSessionUi _ui;

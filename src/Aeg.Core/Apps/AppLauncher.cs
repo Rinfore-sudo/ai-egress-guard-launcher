@@ -106,10 +106,10 @@ public static class AppLauncher
     /// </summary>
     /// <param name="apps">What the launch check resolved (GuardController.Apps). Without it the same
     /// native location the check looks at is used.</param>
-    public static LaunchOutcome LaunchCodeConsole(GuardConfig config, string? workingDirectory = null, IReadOnlyList<ResolvedApp>? apps = null)
+    public static LaunchOutcome LaunchCodeConsole(GuardConfig config, string? workingDirectory = null, IReadOnlyList<ResolvedApp>? apps = null, Guid? sessionId = null)
     {
         var proxy = $"http://127.0.0.1:{config.Mihomo.ProtectedListener.Port}";
-        var code = config.CodePrivacyEnv;
+        var selected = workingDirectory is not null || sessionId is not null;
 
         // W43 D10: a bare "claude" is looked up in the working directory and PATH first, i.e. any
         // claude.exe / claude.cmd placed there would run with the protected proxy settings.
@@ -119,6 +119,31 @@ public static class AppLauncher
         if (!IsCmdSafePath(exe))
             return new LaunchOutcome(LaunchResult.Failed, "Claude Code 的安装路径里有命令行无法安全处理的字符");
 
+        try
+        {
+            var directory = selected ? LocalCodeProjectDirectory(workingDirectory) : null;
+            if (selected && (directory is null || sessionId == Guid.Empty))
+                return new LaunchOutcome(LaunchResult.Failed, "项目目录或会话已不可用，未启动 Claude Code");
+            var psi = BuildCodeConsoleStartInfo(config, exe, directory, sessionId);
+            if (!CanStartCodeSession(sessionId, exe, HasNamedProcess))
+                return new LaunchOutcome(LaunchResult.Failed, "检测到正在运行的 Claude，或尚无法确认后台状态。请退出相关 Claude 程序后重试续聊。");
+            using var proc = Process.Start(psi);
+            return proc is null
+                ? new LaunchOutcome(LaunchResult.Failed, "控制台启动返回空")
+                : new LaunchOutcome(LaunchResult.Started,
+                    $"已在新控制台启动 Claude Code，代理 {proxy}", proc.Id);
+        }
+        catch (Exception ex)
+        {
+            // 快启失败不在日志里暴露项目目录或会话编号。
+            return new LaunchOutcome(LaunchResult.Failed, selected ? "未能启动受保护的 Claude Code 终端" : ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    internal static ProcessStartInfo BuildCodeConsoleStartInfo(GuardConfig config, string exe, string? directory, Guid? sessionId)
+    {
+        var proxy = $"http://127.0.0.1:{config.Mihomo.ProtectedListener.Port}";
+        var code = config.CodePrivacyEnv;
         var sb = new System.Text.StringBuilder();
         sb.Append("set \"ALL_PROXY=\" && ");
         sb.Append($"set \"HTTPS_PROXY={proxy}\" && ");
@@ -127,27 +152,57 @@ public static class AppLauncher
         if (code.DISABLE_TELEMETRY) sb.Append(" && set \"DISABLE_TELEMETRY=1\"");
         if (code.DISABLE_ERROR_REPORTING) sb.Append(" && set \"DISABLE_ERROR_REPORTING=1\"");
         if (code.DisableNonessentialTraffic) sb.Append(" && set \"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\"");
+        // 进程检查只是快照。按官方 CLI 约定，在本次续聊的子进程里关闭 Agent View，
+        // 即便另一个后台会话恰好启动，CLI 也不应附着过去。不改用户环境或普通快启。
+        if (sessionId is not null) sb.Append(" && set \"CLAUDE_CODE_DISABLE_AGENT_VIEW=1\"");
         sb.Append(" && \"").Append(exe).Append('"');
+        if (sessionId is { } id) sb.Append(" --resume ").Append(id.ToString("D"));
 
+        return new ProcessStartInfo
+        {
+            FileName = CmdExe,
+            // 工作目录单独传递。项目快启不执行终端 AutoRun，也不展开叹号变量。
+            Arguments = (directory is null ? "/k " : "/d /v:off /k ") + sb.ToString(),
+            UseShellExecute = true,
+            WorkingDirectory = directory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        };
+    }
+
+    internal static bool CanStartCodeSession(Guid? sessionId, string nativeExe, Func<string, bool> hasProcess)
+    {
+        if (sessionId is null) return true;
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = CmdExe,
-                Arguments = "/k " + sb.ToString(),
-                UseShellExecute = true,
-                WorkingDirectory = workingDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-            };
-            var proc = Process.Start(psi);
-            return proc is null
-                ? new LaunchOutcome(LaunchResult.Failed, "控制台启动返回空")
-                : new LaunchOutcome(LaunchResult.Started,
-                    $"已在新控制台启动 Claude Code，代理 {proxy}", proc.Id);
+            var nativeName = Path.GetFileNameWithoutExtension(nativeExe);
+            if (string.IsNullOrWhiteSpace(nativeName) || hasProcess(nativeName)) return false;
+            // 只查进程名称。同名但无法确认身份的进程也按可能是 Claude 处理。
+            return nativeName.Equals("claude", StringComparison.OrdinalIgnoreCase) || !hasProcess("claude");
         }
-        catch (Exception ex)
+        catch { return false; }
+    }
+
+    private static bool HasNamedProcess(string name)
+    {
+        var processes = Process.GetProcessesByName(name);
+        try { return processes.Length != 0; }
+        finally { foreach (var process in processes) process.Dispose(); }
+    }
+
+    internal static string? LocalCodeProjectDirectory(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory)) return null;
+        try
         {
-            return new LaunchOutcome(LaunchResult.Failed, ex.GetType().Name + ": " + ex.Message);
+            var full = Path.GetFullPath(directory);
+            var root = Path.GetPathRoot(full);
+            // 拒绝 UNC、设备路径、驱动器相对路径和备用数据流；只用本机固定卷。
+            if (root is not { Length: 3 } || !char.IsAsciiLetter(root[0]) || root[1] != ':' || root[2] != '\\'
+                || full.AsSpan(2).Contains(':') || new DriveInfo(root).DriveType != DriveType.Fixed)
+                return null;
+            if (ReparseGuard.FirstLink(full, trustedRoot: "") is not null || !Directory.Exists(full)) return null;
+            return full;
         }
+        catch { return null; }
     }
 
     /// <summary>cmd.exe from System32, never from the working directory or PATH (W43 D10).</summary>

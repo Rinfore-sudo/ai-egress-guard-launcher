@@ -7,6 +7,7 @@ using Aeg.Core.Clash;
 using Aeg.Core.Install;
 using Aeg.Core.Mihomo;
 using Aeg.Core.Monitor;
+using Aeg.Core.Usage;
 using Aeg.Core.WebUi;
 
 namespace Aeg.Launcher;
@@ -15,7 +16,13 @@ internal sealed partial class GuardSession
 {
     private enum Target { Browser, Desktop, Code }
     private sealed record RouteChoice(string Mode, string? Node, string Text);
-    private async Task<LaunchResult> LaunchCoreAsync(Target target, string? browserUrl = null)
+    internal Task<LaunchResult> LaunchCodeSelectionAsync(Func<CodeSessionLaunch?> resolve)
+    {
+        ArgumentNullException.ThrowIfNull(resolve);
+        return LaunchCoreAsync(Target.Code, resolveCodeSelection: resolve);
+    }
+
+    private async Task<LaunchResult> LaunchCoreAsync(Target target, string? browserUrl = null, Func<CodeSessionLaunch?>? resolveCodeSelection = null)
     {
         var snapshot = Snapshot;
         if (snapshot.ProtectionRemoved || snapshot.AccountRecoveryPending || snapshot.Quarantined) { Log(snapshot.StatusText); return LaunchResult.Failed; }
@@ -88,13 +95,32 @@ internal sealed partial class GuardSession
                     break;
 
                 case Target.Code:
+                {
+                    CodeSessionLaunch? selection = null;
+                    if (resolveCodeSelection is not null)
+                    {
+                        // 安全检查结束后重新解析当前选择；旧记录失效时不退回默认目录启动。
+                        selection = await Task.Run(resolveCodeSelection);
+                        if (selection is null || string.IsNullOrWhiteSpace(selection.WorkingDirectory))
+                        {
+                            Log("项目目录或会话已不可用，未启动 Claude Code");
+                            return LaunchResult.Failed;
+                        }
+                        if (_controller.DesktopUpdate.BlocksDesktop)
+                        {
+                            Log(DesktopUpdateSession.Reason);
+                            return LaunchResult.Failed;
+                        }
+                    }
                     if (!_controller.MarkLaunching()) return LaunchResult.Failed;
                     try
                     {
-                        var code = await Task.Run(() => AppLauncher.LaunchCodeConsole(_config, apps: _controller.Apps.ToList()));
+                        var code = await Task.Run(() => AppLauncher.LaunchCodeConsole(_config, selection?.WorkingDirectory,
+                            _controller.Apps.ToList(), selection?.SessionId));
                         Log(code.Detail);
                         result = code.Result;
-                        _ui.ShowLoginLinkInput();
+                        if (resolveCodeSelection is not null && result != LaunchResult.Started) return result;
+                        if (resolveCodeSelection is null) _ui.ShowLoginLinkInput();
                         Log("Claude Code 要求登录时，复制终端里的登录链接，用「更多 → 在专用浏览器中打开链接」打开。");
                     }
                     finally
@@ -103,6 +129,7 @@ internal sealed partial class GuardSession
                             _controller.MarkArmed();
                     }
                     break;
+                }
 
                 case Target.Browser:
                     if (!BrowserManager.IsInstalled)
@@ -129,7 +156,7 @@ internal sealed partial class GuardSession
         }
         catch (Exception ex)
         {
-            Log("启动失败: " + ex.Message);
+            Log(resolveCodeSelection is null ? "启动失败: " + ex.Message : "未能启动受保护的 Claude Code 终端");
         }
         finally
         {

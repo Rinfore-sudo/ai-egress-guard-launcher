@@ -126,10 +126,13 @@ public sealed class MonitorRunner : IDisposable
     }
 
     public static InvariantResult EvaluateTraffic(TrafficSnapshot snapshot)
+        => EvaluateTrafficHealth(new(snapshot.ControllerLost, snapshot.ViolationsInLastMinute));
+
+    internal static InvariantResult EvaluateTrafficHealth(TrafficHealth health)
     {
-        if (snapshot.ControllerLost) return new("RT-18", false, "流量观察器连不上控制器", false);
-        if (snapshot.ViolationsInLastMinute >= 3) return new("RT-18", false, "Claude 程序反复没走固定线路", true);
-        if (snapshot.ViolationsInLastMinute > 0) return new("RT-18", false, "Claude 程序没走固定线路", false);
+        if (health.ControllerLost) return new("RT-18", false, "流量观察器连不上控制器", false);
+        if (health.ViolationsLastMinute >= 3) return new("RT-18", false, "Claude 程序反复没走固定线路", true);
+        if (health.ViolationsLastMinute > 0) return new("RT-18", false, "Claude 程序没走固定线路", false);
         return new("RT-18", true, "流量走向正常", false);
     }
 
@@ -164,13 +167,50 @@ public sealed class MonitorRunner : IDisposable
         }
     }
 
+    // 统一汇总本轮证据：明确违规优先于证据不足；无法确认的轮次不能刷新最后通过时间。
+    internal sealed class TickFindings(MonitorReport report)
+    {
+        internal List<string> Violations { get; } = new();
+        private bool _inconclusive;
+
+        internal void Record(InvariantResult result, bool countInconclusive = true)
+        {
+            report.Invariants.Add(result);
+            if (result.IsViolation) Violations.Add(result.Id);
+            else if (countInconclusive && !result.Ok) _inconclusive = true;
+        }
+
+        internal void CheckFirewall(JsonElement facts, IReadOnlyList<ResolvedApp> apps, DesktopUpdateSession desktopUpdate)
+        {
+            // RT-04 观察独立的进程连接证据；RT-05 核对防火墙规则。
+            Record(EvaluateProcessConnections(facts, apps.Any(a => a.Found)));
+            Record(EvaluateFirewallRules(facts, apps, desktopUpdate));
+        }
+
+        internal bool TryCompleteWithoutQuarantine(DateTimeOffset now)
+        {
+            if (Violations.Count > 0) return false;
+            if (_inconclusive)
+            {
+                report.State = GuardState.Degraded;
+                report.DegradedSince ??= now;
+            }
+            else
+            {
+                report.State = GuardState.Running;
+                report.DegradedSince = null;
+                report.LastCleanAt = now;
+            }
+            return true;
+        }
+    }
+
     public void Tick(JsonElement facts)
     {
         Report.Invariants.Clear();
         _desktopUpdate.Reconcile(DesktopUpdateClassifier.Rules(facts));
         _desktopUpdate.Observe(DesktopUpdateClassifier.Discover(ProtectedAppResolver.Resolve(_config, facts), facts), DesktopUpdateSession.Stop);
-        var violated = new List<string>();
-        var inconclusive = new List<string>();
+        var findings = new TickFindings(Report);
 
         // The CLI or a second process may have switched the pinned node; judging the healthy new
         // group against the old name would quarantine Claude.
@@ -203,131 +243,72 @@ public sealed class MonitorRunner : IDisposable
         }
 
         // RT-01: group membership and current selection
-        var rt01 = DemoteClashSide(CheckGroup());
-        Report.Invariants.Add(rt01);
-        if (rt01.IsViolation) violated.Add(rt01.Id);
-        else if (!rt01.Ok) inconclusive.Add(rt01.Id);
+        findings.Record(DemoteClashSide(CheckGroup()));
 
         // RT-02: listener still present, still bound to loopback, still pins to the group
-        var rt02 = DemoteClashSide(CheckListener());
-        Report.Invariants.Add(rt02);
-        if (rt02.IsViolation) violated.Add(rt02.Id);
-        else if (!rt02.Ok) inconclusive.Add(rt02.Id);
+        findings.Record(DemoteClashSide(CheckListener()));
 
         // RT-03: protected connections all end at the pinned egress
-        var rt03 = DemoteClashSide(CheckConnectionChains());
-        Report.Invariants.Add(rt03);
-        if (rt03.IsViolation) violated.Add(rt03.Id);
-        else if (!rt03.Ok) inconclusive.Add(rt03.Id);
+        findings.Record(DemoteClashSide(CheckConnectionChains()));
 
-        // RT-04: protected processes have no non-loopback connections
-        var rt04 = CheckProcessConnections(facts);
-        Report.Invariants.Add(rt04);
-        if (rt04.IsViolation) violated.Add(rt04.Id);
-
-        // RT-05: firewall rules still present and enabled
-        var rt05 = CheckFirewallRules(facts);
-        Report.Invariants.Add(rt05);
-        if (rt05.IsViolation) violated.Add(rt05.Id);
+        findings.CheckFirewall(facts, _apps, _desktopUpdate);
 
         // RT-06: egress hasn't drifted (on the configured cadence, or forced by a network change)
         var rt06 = MaybeProbe();
         if (rt06 is not null)
-        {
-            Report.Invariants.Add(rt06);
-            if (rt06.IsViolation) violated.Add(rt06.Id);
-            else if (!rt06.Ok) inconclusive.Add(rt06.Id);
-        }
+            findings.Record(rt06);
 
         // RT-07: protected paths unchanged
-        var rt07 = CheckPaths(facts);
-        Report.Invariants.Add(rt07);
-        if (rt07.IsViolation) violated.Add(rt07.Id);
-        else if (!rt07.Ok) inconclusive.Add(rt07.Id);
+        findings.Record(CheckPaths(facts));
 
         // RT-09: controller alive
-        var rt09 = DemoteClashSide(CheckController());
-        Report.Invariants.Add(rt09);
-        if (rt09.IsViolation) violated.Add(rt09.Id);
-        else if (!rt09.Ok) inconclusive.Add(rt09.Id);
+        findings.Record(DemoteClashSide(CheckController()));
 
         // RT-11: our NRPT rules are still effective; try to restore, isolate only if that fails.
         var rt11 = CheckNrpt(facts);
-        Report.Invariants.Add(rt11);
-        if (rt11.IsViolation)
+        if (!rt11.IsViolation)
+            findings.Record(rt11);
+        else
         {
+            Report.Invariants.Add(rt11);
             var restored = TryRestoreNrpt();
             if (restored) Report.Invariants.Add(new("RT-11", true, "NRPT was missing and has been restored", false));
-            else violated.Add(rt11.Id);
+            else findings.Violations.Add(rt11.Id);
         }
-        else if (!rt11.Ok) inconclusive.Add(rt11.Id);
 
         // RT-14: no plaintext/system/DHCP nameservers crept into the runtime config
-        var rt14 = CheckDnsDrift();
-        Report.Invariants.Add(rt14);
-        if (rt14.IsViolation) violated.Add(rt14.Id);
+        findings.Record(CheckDnsDrift(), countInconclusive: false);
 
         // RT-15: rule mode; restored automatically, isolate only if that fails
-        var rt15 = DemoteClashSide(CheckRuleMode());
-        Report.Invariants.Add(rt15);
-        if (rt15.IsViolation) violated.Add(rt15.Id);
-        else if (!rt15.Ok) inconclusive.Add(rt15.Id);
+        findings.Record(DemoteClashSide(CheckRuleMode()));
 
         // RT-16: the Claude-domain REJECT rules still lead the enforced rule list
-        var rt16 = DemoteClashSide(CheckClaudeRejectRules());
-        Report.Invariants.Add(rt16);
-        if (rt16.IsViolation) violated.Add(rt16.Id);
-        else if (!rt16.Ok) inconclusive.Add(rt16.Id);
+        findings.Record(DemoteClashSide(CheckClaudeRejectRules()));
 
-        if (Watch is not null)
-        {
-            var rt18 = EvaluateTraffic(Watch.Snapshot());
-            Report.Invariants.Add(rt18);
-            if (rt18.IsViolation) violated.Add(rt18.Id);
-            else if (!rt18.Ok) inconclusive.Add(rt18.Id);
-        }
+        if (Watch is { } watch)
+            findings.Record(EvaluateTrafficHealth(watch.HealthSnapshot()));
 
         if (_config.Clash.Mode == "builtin")
-        {
-            var rt19 = EvaluateLoopback(Watch?.Loopback.Snapshot() ?? new(0, 0, true));
-            Report.Invariants.Add(rt19);
-            if (rt19.IsViolation) violated.Add(rt19.Id);
-            else if (!rt19.Ok) inconclusive.Add(rt19.Id);
-        }
+            findings.Record(EvaluateLoopback(Watch?.Loopback.Snapshot() ?? new(0, 0, true)));
 
         // RT-17: dedicated browser policies untouched (not Clash-side: never demoted)
-        var rt17 = CheckBrowserPolicies();
-        Report.Invariants.Add(rt17);
-        if (rt17.IsViolation) violated.Add(rt17.Id);
+        findings.Record(CheckBrowserPolicies(), countInconclusive: false);
 
         // Decide state.
-        if (violated.Count > 0)
+        if (!findings.TryCompleteWithoutQuarantine(DateTimeOffset.Now))
         {
+            var ids = string.Join(",", findings.Violations);
             Report.State = GuardState.Quarantining;
             var report = QuarantineRunner.Execute(
-                _config, _apps, _mihomo, string.Join(",", violated), _audit, Report.LastCleanAt);
+                _config, _apps, _mihomo, ids, _audit, Report.LastCleanAt);
             Report.LastQuarantine = report;
             Report.State = GuardState.Quarantined;
             _audit.Write("rt_violation", new
             {
-                ids = string.Join(",", violated),
+                ids,
                 contained = report.Contained,
                 exposureWindowSec = report.ExposureWindowSec
             });
-        }
-        else if (inconclusive.Count > 0)
-        {
-            // Degraded, not quarantined: the network is down or the probe is unreachable, but
-            // every configuration invariant still holds. The group still only contains the pinned
-            // node + REJECT, so a failure to connect is safe.
-            Report.State = GuardState.Degraded;
-            Report.DegradedSince ??= DateTimeOffset.Now;
-        }
-        else
-        {
-            Report.State = GuardState.Running;
-            Report.DegradedSince = null;
-            Report.LastCleanAt = DateTimeOffset.Now;
         }
     }
 
@@ -466,50 +447,59 @@ public sealed class MonitorRunner : IDisposable
     }
 
     // ------------------------------------------------------------- RT-04
-    private InvariantResult CheckProcessConnections(JsonElement facts)
+    private static InvariantResult EvaluateProcessConnections(JsonElement facts, bool hasProtectedPaths)
     {
-        var exePaths = _apps.SelectMany(a => a.Executables).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (exePaths.Count == 0) return new("RT-04", true, "no protected executables resolved", false);
+        if (!hasProtectedPaths) return new("RT-04", true, "no protected executables resolved", false);
 
-        // W54 P1-3: WMI/防火墙服务瞬时抖动导致查询失败时降级为“无法确认”而非误判规则被删并强杀 Claude。
-        if (facts.TryGetProperty("firewallReadOk", out var fwOk) && fwOk.ValueKind == JsonValueKind.False)
-            return new("RT-04", false, "firewall rule query unavailable (transient WMI error)", false);
-
-        var ruleCount = WindowsFacts.Int(facts, "aegRuleCount");
-        if (ruleCount == 0)
+        var queryUnavailable = FirewallQueryUnavailable(facts);
+        if (!queryUnavailable && WindowsFacts.Int(facts, "aegRuleCount") == 0)
             return new("RT-04", false, "no firewall rules armed for protected processes", true);
 
         var pidCount = WindowsFacts.Int(facts, "protectedPidCount");
-        if (pidCount == 0) return new("RT-04", true, "no protected processes running", false);
+        if (pidCount != 0)
+        {
+            var externalCount = 0;
+            var v6 = 0;
+            foreach (var connection in WindowsFacts.Arr(facts, "protectedConnections"))
+            {
+                // socket 证据独立采集。规则查询失败时仅接受明确的非回环证据；
+                // 查询成功时保留现有对缺失标记的保守判定。
+                var outsideLoopback = queryUnavailable
+                    ? connection.TryGetProperty("loopback", out var loopback) && loopback.ValueKind == JsonValueKind.False
+                    : !WindowsFacts.Bool(connection, "loopback");
+                if (!outsideLoopback) continue;
+                externalCount++;
+                if (WindowsFacts.Str(connection, "family") == "v6") v6++;
+            }
+            if (externalCount > 0)
+                return new("RT-04", false,
+                    $"{externalCount} non-loopback connections from protected processes (v4={externalCount - v6}, v6={v6}) — firewall not holding",
+                    true);
+        }
 
-        // Any established connection from a protected PID to a non-loopback address means the
-        // block rule is not holding, which is the highest-severity finding this monitor can make.
-        var external = WindowsFacts.Arr(facts, "protectedConnections")
-            .Where(c => !WindowsFacts.Bool(c, "loopback"))
-            .ToList();
+        // W54 P1-3：查询抖动且没有独立违规证据，只降级，不误判规则缺失。
+        if (queryUnavailable)
+            return new("RT-04", false, "firewall rule query unavailable (transient WMI error)", false);
 
-        if (external.Count == 0)
-            return new("RT-04", true, $"{pidCount} protected processes, no non-loopback connections", false);
-
-        var v6 = external.Count(c => WindowsFacts.Str(c, "family") == "v6");
-        var v4 = external.Count - v6;
-        return new("RT-04", false,
-            $"{external.Count} non-loopback connections from protected processes (v4={v4}, v6={v6}) — firewall not holding",
-            true);
+        return new("RT-04", true, pidCount == 0 ? "no protected processes running"
+            : $"{pidCount} protected processes, no non-loopback connections", false);
     }
 
     // ------------------------------------------------------------- RT-05
-    private InvariantResult CheckFirewallRules(JsonElement facts)
+    private static bool FirewallQueryUnavailable(JsonElement facts)
+        => facts.TryGetProperty("firewallReadOk", out var fwOk) && fwOk.ValueKind == JsonValueKind.False;
+
+    private static InvariantResult EvaluateFirewallRules(JsonElement facts, IReadOnlyList<ResolvedApp> apps, DesktopUpdateSession desktopUpdate)
     {
-        if (facts.TryGetProperty("firewallReadOk", out var fwOk) && fwOk.ValueKind == JsonValueKind.False)
+        if (FirewallQueryUnavailable(facts))
             return new("RT-05", false, "firewall rule query unavailable (transient WMI error)", false);
         var ruleCount = WindowsFacts.Int(facts, "aegRuleCount");
         var names = WindowsFacts.StrArr(facts, "aegRuleNames");
         // The every-program Anthropic rule is defence in depth (PF-10 asks for it); a session armed before it
         // existed must not be isolated for lacking it.
-        var expected = FirewallPolicy.BuildArmed(_apps).Where(r => r.Name != FirewallPolicy.AnthropicRuleName && !_desktopUpdate.Paths.Contains(r.Program, StringComparer.OrdinalIgnoreCase)).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var expected = FirewallPolicy.BuildArmed(apps).Where(r => r.Name != FirewallPolicy.AnthropicRuleName && !desktopUpdate.Paths.Contains(r.Program, StringComparer.OrdinalIgnoreCase)).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = expected.Except(names, StringComparer.OrdinalIgnoreCase).ToList();
-        if ((expected.Count == 0 && !_desktopUpdate.BlocksDesktop) || ruleCount == 0 || missing.Count > 0)
+        if ((expected.Count == 0 && !desktopUpdate.BlocksDesktop) || ruleCount == 0 || missing.Count > 0)
             return new("RT-05", false, "firewall rules missing: " + string.Join(",", missing), true);
         return new("RT-05", true, $"{ruleCount} rules present", false);
     }

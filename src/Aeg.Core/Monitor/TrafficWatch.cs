@@ -12,6 +12,7 @@ public enum TrafficClass { Protected, Probe, BlockedHostOnOpenPath, ClaudeProces
 public sealed record TrafficConn(string Id, string Host, string Inbound, string ProcessPath, int SourcePort = 0, long Upload = 0, long Download = 0, string Exit = "");
 public sealed record TrafficHost(string Host, string Inbound, DateTimeOffset FirstSeen, DateTimeOffset LastSeen, int Count, string Evidence = "snapshot", string[]? Users = null, string Owner = "unknown");
 public sealed record TrafficSnapshot(bool ControllerLost, int Violations, int ViolationsInLastMinute, IReadOnlyList<string> NewHosts, IReadOnlyList<TrafficHost> RecentHosts, bool LogStreamUp = false, IReadOnlyList<string>? PortUsers = null, int CloseFailures = 0);
+internal readonly record struct TrafficHealth(bool ControllerLost, int ViolationsLastMinute);
 
 public sealed class TrafficHostTable
 {
@@ -556,11 +557,24 @@ public sealed class TrafficWatch : IDisposable
     {
         lock (_gate)
         {
-            var now = DateTimeOffset.UtcNow;
-            while (_recentViolations.TryPeek(out var t) && now - t >= TimeSpan.FromMinutes(1)) _recentViolations.Dequeue();
-            return new(_lost, _violations, _recentViolations.Count, _newHosts.ToArray(), _hosts.Entries, _logStreamUp, _portUsers.ToArray(), _closeFailures);
+            var health = ReadHealth(_lost, _recentViolations, DateTimeOffset.UtcNow);
+            return new(health.ControllerLost, _violations, health.ViolationsLastMinute, _newHosts.ToArray(), _hosts.Entries, _logStreamUp, _portUsers.ToArray(), _closeFailures);
         }
     }
+
+    internal TrafficHealth HealthSnapshot()
+    {
+        lock (_gate)
+            return ReadHealth(_lost, _recentViolations, DateTimeOffset.UtcNow);
+    }
+
+    // 两种快照都在持有 _gate 时调用，统一裁掉已满 60 秒的违规。
+    internal static TrafficHealth ReadHealth(bool controllerLost, Queue<DateTimeOffset> recentViolations, DateTimeOffset now)
+    {
+        while (recentViolations.TryPeek(out var t) && now - t >= TimeSpan.FromMinutes(1)) recentViolations.Dequeue();
+        return new(controllerLost, recentViolations.Count);
+    }
+
     private void Load()
     {
         try { _hosts.LoadFile(RecordPath); } catch { }

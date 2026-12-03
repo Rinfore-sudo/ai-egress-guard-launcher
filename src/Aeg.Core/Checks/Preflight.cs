@@ -34,9 +34,14 @@ public sealed class PreflightContext
 public static class Preflight
 {
     public static IReadOnlyList<CheckResult> Run(PreflightContext ctx)
+        => RunWithApps(ctx).Results;
+
+    internal static (IReadOnlyList<CheckResult> Results, List<ResolvedApp> Apps) RunWithApps(PreflightContext ctx)
     {
         var results = new List<CheckResult>();
         var facts = ctx.Facts;
+        // 每轮在原检查位置重新解析。把 PF-10/PF-24 实际使用的路径交给启动和监控，
+        // 避免另一份更早的扫描结果和本轮防火墙判定不一致。
         var apps = ProtectedAppResolver.Resolve(ctx.Config, facts);
 
         // W61 #5：先完成纯内存的 PF-16（NRPT 有效策略判定），确认 NRPT 生效后再允许 PF-17 向系统解析器发受保护域名探针（W43 D6）；
@@ -101,7 +106,7 @@ public static class Preflight
             }
         }
 
-        return results;
+        return (results, apps);
     }
 
     /// <summary>Start of the PF-03/PF-04 detail for this state; Remediation keys on it.</summary>

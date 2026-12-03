@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="assets/styles/main.css">
 <script src="assets/js/bridge.js" defer></script>
 <script src="assets/js/main-mock.js" defer></script>
+<script src="assets/js/log-panel.js" defer></script>
+<script src="assets/js/code-sessions.js" defer></script>
+<script src="assets/js/code-config.js" defer></script>
+<script src="assets/js/code-environment.js" defer></script>
+<script src="assets/js/usage-insights.js" defer></script>
 <script src="assets/js/main.js" defer></script>
 </head>
 <body>
@@ -304,6 +309,33 @@
           <div id="usage-tokens-body"></div>
         </section>
 
+        <section class="usage-card" id="code-sessions" aria-labelledby="code-sessions-title">
+          <div class="code-sessions-row-head">
+            <h3 class="section-title" id="code-sessions-title">Claude Code 最近会话</h3>
+            <div class="code-sessions-actions">
+              <button class="btn small" id="code-sessions-refresh" type="button">加载会话</button>
+              <button class="btn small" id="code-sessions-filter" type="button" aria-controls="code-sessions-filter-panel" aria-expanded="false" hidden>筛选</button>
+            </div>
+          </div>
+          <p class="code-sessions-meta">仅在此电脑读取；项目快启和续聊走 7901 受保护入口，MCP 和其他子工具不保证受此保护。</p>
+          <p class="code-sessions-status" id="code-sessions-status" role="status">点击后才读取此电脑上的最近会话。</p>
+          <p class="code-sessions-status" id="code-sessions-launch-status" role="status"></p>
+          <div class="code-sessions-filter" id="code-sessions-filter-panel" hidden>
+            <label for="code-sessions-search">筛选项目或会话标题</label>
+            <input class="code-config-input" id="code-sessions-search" type="search" maxlength="120" autocomplete="off" spellcheck="false">
+            <p class="code-sessions-status" id="code-sessions-search-status" role="status"></p>
+          </div>
+          <div id="code-sessions-projects" aria-busy="false"></div>
+          <section class="code-sessions-transcript" id="code-sessions-transcript" aria-labelledby="code-sessions-transcript-title" hidden>
+            <div class="code-sessions-row-head">
+              <h5 class="code-sessions-label" id="code-sessions-transcript-title" tabindex="-1">会话正文</h5>
+              <button class="btn small" id="code-sessions-transcript-close" type="button" aria-label="关闭会话正文">关闭</button>
+            </div>
+            <p class="code-sessions-status" id="code-sessions-transcript-status" role="status"></p>
+            <ol class="code-sessions-messages" id="code-sessions-messages" aria-label="会话消息" aria-busy="false" tabindex="0"></ol>
+          </section>
+        </section>
+
         <p class="usage-foot-note">统计只保存在这台电脑上。</p>
       </section>
 
@@ -345,6 +377,40 @@
               <input type="checkbox" id="setting-code-error-reporting">
               <span class="switch-track" aria-hidden="true"></span>
             </label>
+          </div>
+        </section>
+
+        <section class="settings-card" id="code-config" aria-labelledby="code-config-title">
+          <div class="code-config-head">
+            <h3 class="section-title" id="code-config-title">本机 MCP、Skills 与 CLAUDE.md 预设</h3>
+            <button class="btn small" id="code-config-refresh" type="button">读取清单</button>
+          </div>
+          <p class="settings-tip">仅标准 Claude Desktop 本机配置可启停 MCP，下次启动读取，不代表现在连接；Claude Code、受管理和 MSIX 的 MCP 仍只读。个人 Skills 可隐藏或恢复。本页不探测连接；远程 HTTP/SSE 或 WebSocket 可能访问外部网络，本地 stdio 子进程也可能联网，7901 不保证覆盖它们。</p>
+          <p class="settings-row-desc code-config-status" id="code-config-status" role="status"></p>
+          <div class="code-config-detail" id="code-config-detail" hidden aria-busy="false">
+            <p class="settings-row-desc code-config-status" id="code-config-inventory-status"></p>
+            <div class="code-config-section">
+              <h4 class="settings-row-title">MCP 服务器</h4>
+              <ul class="code-config-list" id="code-config-servers"></ul>
+            </div>
+            <div class="code-config-section">
+              <h4 class="settings-row-title">Skills</h4>
+              <ul class="code-config-list" id="code-config-skills"></ul>
+            </div>
+            <div class="code-config-section">
+              <h4 class="settings-row-title">全局 CLAUDE.md 预设</h4>
+              <p class="settings-row-desc">仅管理本机全局文件的预设。保存不会修改当前文件；应用先备份原文件。可恢复最近一次备份，不在这里显示正文。</p>
+              <form class="code-config-form" id="code-config-save-form" autocomplete="off">
+                <label for="code-config-name">预设名称</label>
+                <input class="code-config-input" id="code-config-name" type="text" maxlength="40" required spellcheck="false" autocomplete="off">
+                <button class="btn small" id="code-config-save" type="submit">保存当前为预设</button>
+              </form>
+              <p class="settings-row-desc code-config-status" id="code-config-preset-status"></p>
+              <ul class="code-config-list" id="code-config-presets"></ul>
+              <div class="settings-actions">
+                <button class="btn small" id="code-config-restore" type="button">恢复最近备份…</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -393,6 +459,16 @@
           <div class="settings-actions">
             <button class="btn small" id="setting-reinstall-browser" type="button"><i class="ti ti-browser" aria-hidden="true"></i>重装 / 修复专用浏览器</button>
           </div>
+        </section>
+
+        <section class="settings-card" id="code-environment" aria-labelledby="code-environment-title">
+          <div class="code-config-head">
+            <h3 class="section-title" id="code-environment-title">Claude Code 环境变量冲突</h3>
+            <button class="btn small" id="code-environment-scan" type="button">扫描冲突</button>
+          </div>
+          <p class="settings-tip">仅检查可能改变 Claude Code 官方端点、登录方式或代理的已知变量，不显示变量值。系统级只读；用户级可备份后清理或恢复。修改后请重新打开终端和 Claude Code，已运行的进程不会立即更新。</p>
+          <p class="settings-row-desc code-config-status" id="code-environment-status" role="status"></p>
+          <ul class="code-config-list" id="code-environment-items" aria-busy="false"></ul>
         </section>
 
         <section class="settings-card" aria-labelledby="settings-diag-title">
