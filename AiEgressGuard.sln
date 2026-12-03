@@ -1,0 +1,64 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{21EAEB45-B74D-44B5-8BD0-11DC4422FE14}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Core", "src\Aeg.Core\Aeg.Core.csproj", "{61201990-DFDA-45F7-8B60-2D0297FC0999}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Cli", "src\Aeg.Cli\Aeg.Cli.csproj", "{EDD1500B-33DE-44B2-89D6-00E091F16148}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{00A56EB7-38FD-4B55-B45A-B5F9CEE94E66}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Tests", "tests\Aeg.Tests\Aeg.Tests.csproj", "{F2042695-F076-426D-867C-EC3E0A20A041}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Launcher", "src\Aeg.Launcher\Aeg.Launcher.csproj", "{B0945E04-3DB8-481A-B0B3-50F20940E944}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Setup", "src\Aeg.Setup\Aeg.Setup.csproj", "{E2466D38-71B2-437E-AC11-765BE537E659}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Aeg.Probe", "src\Aeg.Probe\Aeg.Probe.csproj", "{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{61201990-DFDA-45F7-8B60-2D0297FC0999}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{61201990-DFDA-45F7-8B60-2D0297FC0999}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{61201990-DFDA-45F7-8B60-2D0297FC0999}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{61201990-DFDA-45F7-8B60-2D0297FC0999}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EDD1500B-33DE-44B2-89D6-00E091F16148}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EDD1500B-33DE-44B2-89D6-00E091F16148}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EDD1500B-33DE-44B2-89D6-00E091F16148}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EDD1500B-33DE-44B2-89D6-00E091F16148}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F2042695-F076-426D-867C-EC3E0A20A041}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F2042695-F076-426D-867C-EC3E0A20A041}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F2042695-F076-426D-867C-EC3E0A20A041}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F2042695-F076-426D-867C-EC3E0A20A041}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B0945E04-3DB8-481A-B0B3-50F20940E944}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B0945E04-3DB8-481A-B0B3-50F20940E944}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B0945E04-3DB8-481A-B0B3-50F20940E944}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B0945E04-3DB8-481A-B0B3-50F20940E944}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2466D38-71B2-437E-AC11-765BE537E659}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2466D38-71B2-437E-AC11-765BE537E659}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2466D38-71B2-437E-AC11-765BE537E659}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2466D38-71B2-437E-AC11-765BE537E659}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{61201990-DFDA-45F7-8B60-2D0297FC0999} = {21EAEB45-B74D-44B5-8BD0-11DC4422FE14}
+		{EDD1500B-33DE-44B2-89D6-00E091F16148} = {21EAEB45-B74D-44B5-8BD0-11DC4422FE14}
+		{F2042695-F076-426D-867C-EC3E0A20A041} = {00A56EB7-38FD-4B55-B45A-B5F9CEE94E66}
+		{B0945E04-3DB8-481A-B0B3-50F20940E944} = {21EAEB45-B74D-44B5-8BD0-11DC4422FE14}
+		{E2466D38-71B2-437E-AC11-765BE537E659} = {21EAEB45-B74D-44B5-8BD0-11DC4422FE14}
+		{DEB5EBB5-A72F-4443-85A2-84F34B78BCDB} = {21EAEB45-B74D-44B5-8BD0-11DC4422FE14}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><ApplicationIcon>..\Aeg.Launcher\app.ico</ApplicationIcon></PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Aeg.Core\Aeg.Core.csproj" /><EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" /><EmbeddedResource Include="..\Aeg.Launcher\app.ico" LogicalName="app.ico" /></ItemGroup>
+</Project>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Aeg.Tests</AssemblyName>
+    <RootNamespace>Aeg.Tests</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Aeg.Launcher\AppIcon.cs" Link="AppIcon.cs" />
+    <Compile Include="..\..\src\Aeg.Launcher\TrayIcons.cs" Link="TrayIcons.cs" />
+    <Compile Include="..\..\src\Aeg.Launcher\WebConfirm.cs" Link="WebConfirm.cs" />
+    <EmbeddedResource Include="..\..\src\Aeg.Launcher\app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+
+  <!-- Deliberately dependency-free: no test framework packages, so the suite builds offline. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Aeg.Core\Aeg.Core.csproj" />
+  </ItemGroup>
+
+</Project>

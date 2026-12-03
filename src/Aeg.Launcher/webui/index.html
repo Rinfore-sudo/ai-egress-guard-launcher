@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Aegis · Clavis</title>
+<link rel="stylesheet" href="vendor/tabler/tabler-icons.min.css">
+<link rel="stylesheet" href="assets/styles/tokens.css">
+<link rel="stylesheet" href="assets/styles/main.css">
+<script src="assets/js/bridge.js" defer></script>
+<script src="assets/js/main-mock.js" defer></script>
+<script src="assets/js/main.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="主导航">
+    <div class="logo" aria-hidden="true"><img src="assets/img/app-icon.png" alt=""></div>
+    <button class="nav on" id="nav-home" type="button" aria-label="首页" title="首页" aria-current="page"><i class="ti ti-home" aria-hidden="true"></i></button>
+    <button class="nav" id="nav-accounts" type="button" aria-label="账号" title="多账号" hidden><i class="ti ti-users" aria-hidden="true"></i></button>
+    <button class="nav" id="nav-usage" type="button" aria-label="用量" title="流量与用量"><i class="ti ti-chart-bar" aria-hidden="true"></i></button>
+    <button class="nav" id="nav-settings" type="button" aria-label="设置" title="设置与远程控制"><i class="ti ti-settings" aria-hidden="true"></i></button>
+    <button class="nav" id="nav-about" type="button" aria-label="关于" title="关于与诊断"><i class="ti ti-info-circle" aria-hidden="true"></i></button>
+    <div class="rail-spacer"></div>
+    <button class="nav" id="nav-more" type="button" aria-label="更多" title="更多操作" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><i class="ti ti-dots" aria-hidden="true"></i></button>
+  </nav>
+
+  <main class="main" id="main">
+    <header class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="hero-top">
+        <div class="hero-text">
+          <h1><span class="brand-latin">Aegis · Clavis</span><span class="brand-for">— for Claude</span></h1>
+          <p class="sub" id="line-sub">固定线路 —</p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="recheck" type="button"><i class="ti ti-refresh" aria-hidden="true"></i>重新检查</button>
+          <button class="btn primary" id="switch-line" type="button"><i class="ti ti-switch-horizontal" aria-hidden="true"></i>换线路</button>
+        </div>
+      </div>
+      <div class="pills" id="pills" hidden>
+        <span class="tz-wrap" id="tz-wrap" hidden>
+          <button class="pill tz-pill" id="tz-pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="tz-popover">
+            <i class="ti ti-clock" aria-hidden="true"></i>
+            <span id="tz-pill-text"></span>
+          </button>
+          <div class="tz-popover" id="tz-popover" role="dialog" aria-labelledby="tz-popover-title" tabindex="-1" hidden>
+            <h2 class="tz-popover-title" id="tz-popover-title">电脑时区</h2>
+            <p class="tz-popover-desc">Claude 会读取电脑时区。出口和本机时差相同时，会自动把电脑时区换成出口所在地，时钟不变；时差不同时会先问你。退出时自动改回。专用浏览器的语言偏好也会跟着出口地区调整（下次打开浏览器时生效）。</p>
+            <div class="tz-popover-row">
+              <label class="switch">
+                <input type="checkbox" id="tz-mode">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span>自动调整电脑时区</span>
+              </label>
+            </div>
+          </div>
+        </span>
+      </div>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div id="home-view">
+        <section class="account-banner is-recovering" id="home-recovering-banner" hidden aria-live="polite">
+          <span class="account-banner-ic" aria-hidden="true"><i class="ti ti-shield-exclamation"></i></span>
+          <p class="account-banner-text">上次账号切换没有完成，正在恢复，完成前 Claude 不会联网</p>
+        </section>
+        <section class="account-banner is-recovering" id="home-recovery-failed-banner" hidden aria-live="polite">
+          <span class="account-banner-ic" aria-hidden="true"><i class="ti ti-alert-triangle"></i></span>
+          <p class="account-banner-text">上次账号切换没能自动恢复，Claude 暂时不会联网。</p>
+        </section>
+        <section class="account-alert-card" id="home-mismatch-card" hidden aria-live="polite">
+          <span class="account-alert-ic" aria-hidden="true"><i class="ti ti-alert-triangle"></i></span>
+          <p class="account-alert-text" id="home-mismatch-text"></p>
+          <div class="account-alert-actions">
+            <button class="btn small" id="home-resync-btn" type="button">重新同步</button>
+          </div>
+        </section>
+        <section class="account-banner is-switching" id="home-switching-banner" hidden aria-live="polite">
+          <span class="account-banner-ic" aria-hidden="true"><i class="ti ti-loader-2 spin"></i></span>
+          <p class="account-banner-text">正在切换账号…</p>
+        </section>
+
+        <section class="status" id="status" aria-live="polite">
+          <span class="status-ico" id="status-icon" aria-hidden="true"><i class="ti ti-shield-lock"></i></span>
+          <div class="status-body">
+            <h2 id="status-title">正在读取状态…</h2>
+            <p id="status-detail"></p>
+          </div>
+          <div class="status-right">
+            <span class="busy" id="busy" hidden><i class="ti ti-loader-2 spin" aria-hidden="true"></i><span id="busy-text"></span></span>
+            <label class="switch">
+              <input type="checkbox" id="monitor">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span id="monitor-text">持续检查</span>
+            </label>
+            <button class="link-btn" id="disconnect" type="button">让 Claude 断网</button>
+          </div>
+        </section>
+
+        <section class="desktop-update-card" id="desktop-update-card" hidden aria-live="polite">
+          <span class="desktop-update-ic" aria-hidden="true"><i class="ti ti-download"></i></span>
+          <div class="desktop-update-body">
+            <p class="desktop-update-msg" id="desktop-update-msg"></p>
+            <p class="desktop-update-detail" id="desktop-update-detail" hidden></p>
+            <p class="desktop-update-hint" id="desktop-update-hint" hidden>接下来 Windows 会问一次「是否允许」，请点「是」</p>
+          </div>
+          <div class="desktop-update-actions">
+            <button class="btn primary small" id="desktop-update-btn" type="button">授权并继续</button>
+          </div>
+        </section>
+
+        <section class="tz-banner" id="tz-banner" hidden aria-live="polite">
+          <span class="tz-banner-ic" aria-hidden="true"><i class="ti ti-clock" id="tz-banner-icon"></i></span>
+          <p class="tz-banner-text" id="tz-banner-text"></p>
+          <div class="tz-banner-actions" id="tz-banner-actions" hidden>
+            <button class="btn primary small" id="tz-accept" type="button"></button>
+            <button class="btn small" id="tz-decline" type="button">不改</button>
+          </div>
+        </section>
+
+        <div class="section-head">
+          <h2 class="section-title">开始使用</h2>
+          <button class="btn small" id="open-login-link-btn" type="button"><i class="ti ti-link" aria-hidden="true"></i>粘贴登录链接</button>
+        </div>
+        <div class="launch" id="entries"></div>
+
+        <section class="issue-card" id="issues" hidden aria-labelledby="issues-title">
+          <div class="issue-head">
+            <h2 class="section-title" id="issues-title">需要处理</h2>
+            <button class="btn" id="repair" type="button"><i class="ti ti-tool" aria-hidden="true"></i>一键修复</button>
+          </div>
+          <ul class="issue-list" id="issue-list"></ul>
+        </section>
+
+        <section class="tools" aria-labelledby="tools-title">
+          <div class="tools-row">
+            <h2 class="section-title" id="tools-title">开发工具线路</h2>
+            <label class="sr-only" for="tools-exit">开发工具线路</label>
+            <select id="tools-exit"></select>
+            <button class="btn" id="test-tools" type="button"><i class="ti ti-gauge" aria-hidden="true"></i>测速</button>
+          </div>
+          <p class="tools-note" id="tools-note"></p>
+          <details class="tools-howto" id="tools-howto">
+            <summary>怎么让程序走这条线路</summary>
+            <ol>
+              <li>从下面的列表里点「打开」：Aegis 会带上代理设置打开它。</li>
+              <li>点「打开带代理的终端」：在那个窗口里运行的命令（git、npm、pip、codex 等）都走这条线路。</li>
+              <li>在程序自己的设置里把代理填成下面的地址。</li>
+            </ol>
+          </details>
+          <div class="tools-quick">
+            <button class="btn small" id="open-tools-terminal" type="button"><i class="ti ti-terminal-2" aria-hidden="true"></i>打开带代理的终端</button>
+            <button class="btn small" id="copy-tools-proxy" type="button"><i class="ti ti-copy" aria-hidden="true"></i><span id="tools-proxy-text">复制代理地址</span></button>
+          </div>
+          <div class="tools-programs">
+            <ul class="program-list" id="tools-programs" aria-label="使用开发工具出口的程序"></ul>
+          </div>
+          <div class="tools-program-foot">
+            <button class="btn small" id="add-program" type="button"><i class="ti ti-plus" aria-hidden="true"></i>添加程序</button>
+          </div>
+          <div class="tools-restrict-row">
+            <label class="switch">
+              <input type="checkbox" id="tools-restrict">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>只允许列表里的程序使用这个出口</span>
+            </label>
+            <span class="tools-hint" id="tools-restrict-hint" hidden>先添加程序</span>
+            <button class="tools-link" id="tools-convert" type="button" hidden>改用自带内核…</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="accounts-view" id="accounts-view" hidden aria-label="多账号管理">
+        <p class="accounts-intro">每个账号有自己的网页登录和线路，互不串号。注意：Claude 仍可能认出是同一台电脑。</p>
+
+        <section class="account-banner is-recovering" id="accounts-recovering-banner" hidden aria-live="polite">
+          <span class="account-banner-ic" aria-hidden="true"><i class="ti ti-shield-exclamation"></i></span>
+          <p class="account-banner-text">上次账号切换没有完成，正在恢复，完成前 Claude 不会联网</p>
+        </section>
+        <section class="account-alert-card" id="accounts-recovery-failed-card" hidden aria-live="polite">
+          <span class="account-alert-ic" aria-hidden="true"><i class="ti ti-alert-triangle"></i></span>
+          <p class="account-alert-text">上次账号切换没能自动恢复，Claude 暂时不会联网。</p>
+          <div class="account-alert-actions">
+            <button class="btn primary small" id="accounts-retry-recovery" type="button">重试恢复</button>
+            <button class="btn small" id="accounts-recovery-copy-help" type="button">复制求助信息</button>
+          </div>
+        </section>
+        <section class="account-alert-card" id="accounts-mismatch-card" hidden aria-live="polite">
+          <span class="account-alert-ic" aria-hidden="true"><i class="ti ti-alert-triangle"></i></span>
+          <p class="account-alert-text" id="accounts-mismatch-text"></p>
+          <div class="account-alert-actions">
+            <button class="btn small" id="accounts-resync-btn" type="button">重新同步</button>
+          </div>
+        </section>
+
+        <section class="accounts-switch-card" id="accounts-switching" hidden aria-live="polite">
+          <div class="accounts-switch-head">
+            <span class="accounts-switch-ic" aria-hidden="true"><i class="ti ti-loader-2 spin" id="accounts-switch-icon"></i></span>
+            <div class="accounts-switch-head-text">
+              <h2 class="accounts-switch-title" id="accounts-switch-title">正在切换账号…</h2>
+              <p class="accounts-switch-msg" id="accounts-switch-msg"></p>
+            </div>
+          </div>
+          <ol class="accounts-steps" id="accounts-steps"></ol>
+        </section>
+
+        <section class="accounts-unavailable" id="accounts-unavailable" hidden>
+          <span class="accounts-unavailable-ic" aria-hidden="true"><i class="ti ti-info-circle"></i></span>
+          <p id="accounts-unavailable-reason"></p>
+        </section>
+
+        <section class="accounts-enable-card" id="accounts-enable" hidden aria-labelledby="accounts-enable-title">
+          <h2 class="section-title" id="accounts-enable-title">启用多账号</h2>
+          <p class="accounts-enable-desc">启用后，现在专用浏览器里的登录会成为第一个账号，原有登录资料不会搬动。</p>
+          <div class="accounts-form-row">
+            <label class="sr-only" for="accounts-enable-name">第一个账号名称</label>
+            <input class="input" id="accounts-enable-name" type="text" maxlength="20" placeholder="输入账号名称（1–20 字）">
+            <button class="btn primary" id="accounts-enable-btn" type="button">启用多账号</button>
+          </div>
+          <p class="accounts-form-error" id="accounts-enable-error" hidden></p>
+        </section>
+
+        <section class="kyc-card" id="accounts-kyc-card" hidden aria-labelledby="accounts-kyc-title">
+          <h2 class="section-title" id="accounts-kyc-title">当前登录的 KYC 状态</h2>
+          <div id="accounts-kyc-body"></div>
+        </section>
+
+        <div class="accounts-workspace" id="accounts-workspace" hidden>
+          <div class="accounts-notice" id="accounts-notice" hidden role="status" aria-live="polite">
+            <span class="accounts-notice-text" id="accounts-notice-text"></span>
+            <button class="icon-btn" id="accounts-notice-close" type="button" aria-label="关闭提示"><i class="ti ti-x" aria-hidden="true"></i></button>
+          </div>
+
+          <div class="accounts-toolbar">
+            <h2 class="section-title">账号列表</h2>
+            <div class="accounts-toolbar-actions">
+              <button class="btn small" id="accounts-back-btn" type="button" hidden></button>
+              <button class="btn small" id="accounts-disable-btn" type="button">关闭多账号</button>
+              <button class="btn primary small" id="accounts-add-toggle" type="button"><i class="ti ti-plus" aria-hidden="true"></i>添加账号</button>
+            </div>
+          </div>
+
+          <form class="accounts-add-form" id="accounts-add-form" hidden>
+            <div class="accounts-add-fields">
+              <div class="accounts-field">
+                <label for="accounts-add-name">账号名称</label>
+                <input class="input" id="accounts-add-name" type="text" maxlength="20" placeholder="1–20 个字">
+              </div>
+              <div class="accounts-field">
+                <label for="accounts-add-line">固定线路</label>
+                <input class="input" id="accounts-add-line" type="text" placeholder="输入线路名">
+              </div>
+            </div>
+            <div class="accounts-add-foot">
+              <p class="accounts-form-error" id="accounts-add-error" hidden></p>
+              <div class="accounts-add-actions">
+                <button class="btn small" id="accounts-add-cancel" type="button">取消</button>
+                <button class="btn primary small" id="accounts-add-submit" type="submit">添加</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="accounts-last-error" id="accounts-last-error" hidden role="status" aria-live="polite">
+            <span class="accounts-last-error-text" id="accounts-last-error-text"></span>
+            <button class="icon-btn" id="accounts-last-error-close" type="button" aria-label="关闭失败原因"><i class="ti ti-x" aria-hidden="true"></i></button>
+          </div>
+
+          <div class="accounts-card">
+            <ul class="account-list" id="accounts-list" aria-label="账号列表"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="usage-view" id="usage-view" hidden aria-label="用量">
+        <div class="usage-head">
+          <h2 class="section-title">用量</h2>
+          <div class="usage-head-right">
+            <div class="usage-range" role="group" aria-label="统计范围">
+              <button class="usage-range-btn is-active" id="usage-range-today" type="button" aria-pressed="true">今天</button>
+              <button class="usage-range-btn" id="usage-range-7d" type="button" aria-pressed="false">近 7 天</button>
+              <button class="usage-range-btn" id="usage-range-30d" type="button" aria-pressed="false">近 30 天</button>
+            </div>
+            <button class="btn small" id="usage-refresh" type="button" title="立即刷新统计"><i class="ti ti-refresh" aria-hidden="true"></i>刷新</button>
+          </div>
+        </div>
+
+        <section class="usage-card usage-traffic-unavailable" id="usage-traffic-unavailable" hidden aria-live="polite">
+          <p class="usage-empty-text" id="usage-traffic-unavailable-text">正在统计…</p>
+        </section>
+
+        <section class="usage-card" id="usage-claude-card" aria-labelledby="usage-claude-title">
+          <h3 class="section-title" id="usage-claude-title">Claude 用了多少流量</h3>
+          <div id="usage-claude-body"></div>
+          <p class="usage-card-note" id="usage-traffic-note" hidden></p>
+        </section>
+
+        <section class="usage-card" id="usage-other-card" hidden aria-labelledby="usage-other-title">
+          <h3 class="section-title" id="usage-other-title">开发工具和其他应用</h3>
+          <div class="usage-other-list" id="usage-other-body"></div>
+        </section>
+
+        <section class="usage-card" id="usage-tokens-card" aria-labelledby="usage-tokens-title">
+          <h3 class="section-title" id="usage-tokens-title">Claude Code token</h3>
+          <div id="usage-tokens-body"></div>
+        </section>
+
+        <p class="usage-foot-note">统计只保存在这台电脑上。</p>
+      </section>
+
+      <section class="settings-view" id="settings-view" hidden aria-label="设置">
+        <div class="settings-head">
+          <h2 class="section-title">设置</h2>
+          <span class="settings-mode-badge" id="settings-mode-badge"></span>
+        </div>
+
+        <section class="settings-card" aria-labelledby="settings-code-title">
+          <h3 class="section-title" id="settings-code-title">Claude Code 与远程控制（Remote Control）</h3>
+          <p class="settings-tip">这些开关会同步写入 Claude Code 的本地 settings.json，更改后新开会话生效。使用手机端远程控制时，建议手机也连接与当前固定线路相同地区的网络。</p>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">禁用 Claude Code 非必需流量</div>
+              <div class="settings-row-desc">开启后可减少后台特性开关请求，但会<strong>导致 Remote Control 无法初始化</strong>。想用远程控制请保持关闭。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-code-nonessential">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">关闭 Claude Code 遥测上报</div>
+              <div class="settings-row-desc">部分版本下关闭遥测会同时影响远程特性开关拉取；若远程控制异常请保持关闭。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-code-telemetry">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">关闭 Claude Code 错误上报</div>
+              <div class="settings-row-desc">不向服务端发送崩溃与错误报告，不影响正常对话与代理保护。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-code-error-reporting">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-line-title">
+          <h3 class="section-title" id="settings-line-title">线路与故障切换</h3>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">主线路不通时自动切换备用线路</div>
+              <div class="settings-row-desc" id="settings-failover-desc">主线路超时时自动按顺序尝试备用线路；关闭后只守住当前主线路，宁可断网也不自动换线。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-failover-auto">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="settings-actions">
+            <button class="btn small" id="setting-update-sub" type="button"><i class="ti ti-cloud-download" aria-hidden="true"></i>更新订阅</button>
+            <button class="btn small" id="setting-switch-backup" type="button"><i class="ti ti-arrows-shuffle" aria-hidden="true"></i>切换到下一条备用线路</button>
+            <button class="btn small" id="setting-change-source" type="button"><i class="ti ti-route" aria-hidden="true"></i>更换线路来源…</button>
+            <button class="btn small" id="setting-convert-builtin" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i>改用自带内核…</button>
+          </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-general-title">
+          <h3 class="section-title" id="settings-general-title">启动与专用浏览器</h3>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">开机登录后自动在后台启动 Aegis</div>
+              <div class="settings-row-desc">可在 Claude Desktop 开机自启时第一时间拦截未走保护通道的连接。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-autostart">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <div class="settings-row-title">跳过专用浏览器（Firefox）首次欢迎弹窗</div>
+              <div class="settings-row-desc" id="settings-browser-desc">浏览器已锁定防泄露策略并记住登录状态；开启此项将跳过首次打开时的 Mozilla 条款弹窗。</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-firefox-terms">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <div class="settings-actions">
+            <button class="btn small" id="setting-reinstall-browser" type="button"><i class="ti ti-browser" aria-hidden="true"></i>重装 / 修复专用浏览器</button>
+          </div>
+        </section>
+
+        <section class="settings-card" aria-labelledby="settings-diag-title">
+          <h3 class="section-title" id="settings-diag-title">诊断与保护维护</h3>
+          <div class="settings-actions">
+            <button class="btn small" id="setting-fix-browsing" type="button"><i class="ti ti-world-check" aria-hidden="true"></i>修复浏览器上网…</button>
+            <button class="btn small" id="setting-new-hosts" type="button"><i class="ti ti-world-question" aria-hidden="true"></i>Claude 新网址…</button>
+            <button class="btn small" id="setting-firewall-test" type="button"><i class="ti ti-shield-check" aria-hidden="true"></i>防火墙自检</button>
+            <button class="btn small" id="setting-env-check" type="button"><i class="ti ti-stethoscope" aria-hidden="true"></i>环境检查</button>
+            <button class="btn small" id="setting-open-logs" type="button"><i class="ti ti-folder" aria-hidden="true"></i>打开日志目录</button>
+            <button class="btn small" id="setting-export-logs" type="button"><i class="ti ti-file-zip" aria-hidden="true"></i>导出排障日志包</button>
+            <button class="btn small" id="setting-clean-verge-remnant" type="button"><i class="ti ti-broom" aria-hidden="true"></i>清理旧 Clash Verge 残留</button>
+          </div>
+          <div class="settings-danger-row">
+            <button class="btn small" id="setting-reset-quarantine" type="button"><i class="ti ti-shield-off" aria-hidden="true"></i>重置隔离</button>
+            <button class="btn small danger" id="setting-disarm" type="button"><i class="ti ti-trash" aria-hidden="true"></i>撤销全部保护…</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="about-view" id="about-view" hidden aria-label="关于">
+        <article class="about-card" tabindex="0">
+          <header class="about-head">
+            <img class="about-icon" src="assets/img/app-icon.png" alt="">
+            <div class="about-head-text">
+              <h2 class="about-brand"><span class="brand-latin">Aegis · Clavis</span><span class="brand-for">— for Claude</span></h2>
+              <p class="about-version" id="about-version"></p>
+            </div>
+          </header>
+
+          <p class="about-lead">让 Claude 只经一条固定线路上网；线路或保护出问题时宁可断网，也不暴露真实网络。其他程序照常上网。</p>
+
+          <section class="about-section" aria-labelledby="about-origin-title">
+            <h3 class="section-title" id="about-origin-title">名字的由来</h3>
+            <p class="about-intro">像圣剑的剑鞘，贴身护持；也像一把钥匙，守住与 Claude 之间唯一的通道。</p>
+            <div class="about-name">
+              <h4 class="about-name-title">Aegis</h4>
+              <ul class="about-points">
+                <li>雅典娜的神盾，象征庇护。</li>
+                <li>寓意层层防护把窥探与泄露挡在门外；一旦有失，宁可断开，也寸步不让。</li>
+              </ul>
+            </div>
+            <div class="about-name">
+              <h4 class="about-name-title">Clavis</h4>
+              <ul class="about-points">
+                <li>拉丁语的"钥匙"；在西方古典文献与神秘学传统里，常指开启奥秘的圣钥。</li>
+                <li>与 Claude 同样以 Cl 开头，又与拉丁语 claudere（闭锁、封存）形近同源。</li>
+                <li>寓意对外重门紧锁，只为持有者留下一把通往 Claude 的钥匙。</li>
+              </ul>
+            </div>
+
+          </section>
+
+          <section class="about-section" aria-labelledby="about-licenses-title">
+            <h3 class="section-title" id="about-licenses-title">第三方组件与许可</h3>
+            <dl class="about-licenses">
+              <div class="about-license-row">
+                <dt>Mihomo v1.19.33 内核</dt>
+                <dd>GPL-3.0；源代码：github.com/MetaCubeX/mihomo（版本 3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8）</dd>
+              </div>
+              <div class="about-license-row">
+                <dt>Firefox ESR 153.7.0</dt>
+                <dd>Mozilla Public License 2.0；Firefox 是 Mozilla 基金会的商标</dd>
+              </div>
+              <div class="about-license-row">
+                <dt>Great Vibes 字体</dt>
+                <dd>SIL Open Font License 1.1</dd>
+              </div>
+              <div class="about-license-row">
+                <dt>Tabler Icons</dt>
+                <dd>MIT</dd>
+              </div>
+              <div class="about-license-row">
+                <dt>Microsoft Edge WebView2</dt>
+                <dd>微软运行时（随系统 / 安装包提供）</dd>
+              </div>
+              <div class="about-license-row">
+                <dt>YamlDotNet、BouncyCastle、.NET</dt>
+                <dd>MIT</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="about-section" id="about-diagnostics-section" aria-labelledby="about-diag-title">
+            <h3 class="section-title" id="about-diag-title">后台看护</h3>
+            <div id="diag-watchdog"></div>
+          </section>
+
+          <p class="about-disclaimer">本软件不隶属于 Anthropic，Claude 是 Anthropic 的商标。</p>
+        </article>
+      </section>
+    </div>
+
+    <section class="log-panel" id="log-panel" hidden aria-label="运行日志">
+      <div id="log-lines"></div>
+    </section>
+
+    <footer class="foot">
+      <div class="foot-left">
+        <button class="btn small" id="log-toggle" type="button" aria-expanded="false" aria-controls="log-panel"><i class="ti ti-terminal-2" aria-hidden="true"></i>日志</button>
+        <span class="version"><span id="version"></span></span>
+      </div>
+      <div class="foot-right">
+        <button class="btn small" id="copy-help" type="button"><i class="ti ti-copy" aria-hidden="true"></i>复制求助信息</button>
+        <button class="btn small" id="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><i class="ti ti-dots" aria-hidden="true"></i>更多</button>
+      </div>
+    </footer>
+
+    <div class="menu" id="more-menu" role="menu" aria-label="更多操作" hidden></div>
+
+    <div class="overlay" id="confirm" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text"></p>
+        <div class="dialog-actions">
+          <button class="btn" id="confirm-cancel" type="button">取消</button>
+          <button class="btn danger" id="confirm-ok" type="button">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="new-hosts-modal" hidden>
+      <div class="dialog new-hosts-dialog" role="dialog" aria-modal="true" aria-labelledby="new-hosts-title">
+        <div class="new-hosts-head">
+          <h2 id="new-hosts-title">Claude 新网址</h2>
+          <div class="new-hosts-actions">
+            <button class="btn small" id="new-hosts-open-dir" type="button">打开记录目录</button>
+            <button class="btn small" id="new-hosts-refresh" type="button">刷新</button>
+            <button class="btn small" id="new-hosts-close" type="button">关闭</button>
+          </div>
+        </div>
+        <p class="new-hosts-note" id="new-hosts-tools-note"></p>
+        <p class="new-hosts-sub" id="new-hosts-meta"></p>
+        <p class="new-hosts-err" id="new-hosts-save-error" hidden></p>
+        <div class="new-hosts-list" id="new-hosts-list"></div>
+      </div>
+    </div>
+    <div class="overlay" id="tool-picker" hidden>
+      <div class="dialog tool-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-picker-title">
+        <div class="new-hosts-head">
+          <h2 id="tool-picker-title">添加程序</h2>
+          <div class="new-hosts-actions">
+            <button class="btn small" id="tool-picker-browse" type="button">浏览…</button>
+            <button class="btn small" id="tool-picker-close" type="button">关闭</button>
+          </div>
+        </div>
+        <label class="sr-only" for="tool-picker-search">搜索程序</label>
+        <input class="tool-picker-search" id="tool-picker-search" type="search" placeholder="搜索程序" autocomplete="off">
+        <p class="new-hosts-sub" id="tool-picker-status"></p>
+        <div class="tool-picker-list" id="tool-picker-list"></div>
+      </div>
+    </div>
+    <div class="overlay" id="line-source-picker" hidden>
+      <div class="dialog tool-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="line-source-title">
+        <div class="new-hosts-head">
+          <h2 id="line-source-title">更换线路来源</h2>
+          <div class="new-hosts-actions">
+            <button class="btn small" id="line-source-close" type="button">关闭</button>
+          </div>
+        </div>
+        <p class="new-hosts-sub" id="line-source-status"></p>
+        <div class="tool-picker-list" id="line-source-list"></div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

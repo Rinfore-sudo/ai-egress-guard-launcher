@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>aeg-probe</AssemblyName>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- Shipped as a trimmed single file (about 11 MB instead of 34 MB); output uses Utf8JsonWriter, not reflection. -->
+    <PublishTrimmed>true</PublishTrimmed>
+  </PropertyGroup>
+</Project>
+

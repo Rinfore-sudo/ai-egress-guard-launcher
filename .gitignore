@@ -1,0 +1,53 @@
+# Build output
+bin/
+obj/
+
+# Generated or large artifacts: installers, staging, packages (rebuilt by scripts\build-release.ps1;
+# the core / Firefox / WebView2 binaries come from %LOCALAPPDATA%\AiEgressGuard\*-cache)
+artifacts/dist/
+artifacts/stage/
+artifacts/*.7z
+artifacts/*.log
+*.exe
+*.7z
+*.zip
+*.msi
+*.dll
+*.pdb
+
+# Agent transcripts and build/test logs: full prompts, local paths, machine details
+artifacts/codex/
+artifacts/plan-v3/pkg/*.log
+artifacts/plan-v3/pkg/*.txt
+artifacts/plan-v3/pkg/*.jsonl
+artifacts/plan-v3/*.out.txt
+artifacts/plan-v3/*.out.md.tmp
+
+# Public data that the tools regenerate
+artifacts/plan-v3/cnlab/data/
+artifacts/plan-v3/cnlab/out/
+
+# Local runtime data must never be committed
+*.local.json
+audit/
+captures/
+*.pcapng
+*.etl
+*.jsonl
+
+# Secrets and machine specifics
+guard.config.json
+*.secret
+user-path-backup.txt
+.claude/settings.local.json
+
+# Internal working notes (local machine, VM and tooling details): kept local, not published
+CLAUDE.md
+IMPLEMENTATION.md
+PLAN-v2.md
+artifacts/
+.claude/
+
+tests/script/geodata/
+tests/script/.tmp/
+tests/script/tools/

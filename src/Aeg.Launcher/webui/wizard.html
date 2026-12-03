@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Aegis · Clavis</title>
+<link rel="stylesheet" href="vendor/tabler/tabler-icons.min.css">
+<link rel="stylesheet" href="assets/styles/tokens.css">
+<link rel="stylesheet" href="assets/styles/wizard.css">
+<script src="assets/js/bridge.js" defer></script>
+<script src="assets/js/mock.js" defer></script>
+<script src="assets/js/wizard.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <header class="head">
+    <div class="head-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"><img src="assets/img/app-icon.png" alt=""></span>
+        <span><span class="brand-latin">Aegis · Clavis</span><span class="brand-for">— for Claude</span></span>
+      </div>
+      <ol class="steps" id="steps" aria-label="设置步骤">
+        <li class="step" data-step="1">
+          <span class="dot"><span class="num">1</span><i class="ti ti-check" aria-hidden="true"></i></span>
+          <span class="label">检查电脑</span>
+          <span class="bar" aria-hidden="true"></span>
+        </li>
+        <li class="step" data-step="2">
+          <span class="dot"><span class="num">2</span><i class="ti ti-check" aria-hidden="true"></i></span>
+          <span class="label">选线路</span>
+          <span class="bar" aria-hidden="true"></span>
+        </li>
+        <li class="step" data-step="3">
+          <span class="dot"><span class="num">3</span><i class="ti ti-check" aria-hidden="true"></i></span>
+          <span class="label">开启保护</span>
+          <span class="bar" aria-hidden="true"></span>
+        </li>
+        <li class="step" data-step="4">
+          <span class="dot"><span class="num">4</span><i class="ti ti-check" aria-hidden="true"></i></span>
+          <span class="label">登录 Claude</span>
+        </li>
+      </ol>
+    </div>
+  </header>
+
+  <main class="body" id="view">
+    <p class="loading" id="loading"><i class="ti ti-loader-2 spin" aria-hidden="true"></i>正在读取设置信息…</p>
+
+    <section class="page" data-page="check" hidden>
+      <h1 id="check-title"></h1>
+      <p class="lead" id="check-lead"></p>
+      <div class="card issue-list" id="issue-list" hidden></div>
+      <p class="collapsed" id="check-ok">
+        <i class="ti ti-circle-check" aria-hidden="true"></i>
+        <span id="check-ok-text"></span>
+      </p>
+    </section>
+
+    <section class="page" data-page="line" hidden>
+      <h1>选一条给 Claude 用的线路</h1>
+      <p class="lead">Claude 会一直用这条线路上网，其他软件不受影响。你原来的代理软件不会被改动。</p>
+      <div class="src" id="source-list"></div>
+      <div class="card rec" id="recommended" hidden>
+        <span class="flag" aria-hidden="true"><i class="ti ti-route"></i></span>
+        <div class="grow">
+          <p class="t" id="rec-title"></p>
+          <p class="d" id="rec-detail"></p>
+        </div>
+        <span class="pill" id="rec-region"></span>
+        <button class="btn ghost" id="rec-change" type="button" aria-expanded="false" aria-controls="chooser">自己选</button>
+      </div>
+      <div class="chooser card" id="chooser" hidden>
+        <div class="chooser-head">
+          <div class="chooser-regions" id="chooser-regions" role="group" aria-label="地区"></div>
+          <button class="btn ghost chooser-retest" id="chooser-retest" type="button">重新测试</button>
+        </div>
+        <div class="chooser-picks" id="chooser-picks" role="group" aria-label="已选顺序">
+          <div class="picks-row" id="chooser-picks-list"></div>
+          <span class="picks-limit" id="chooser-limit" hidden></span>
+        </div>
+        <div class="chooser-lines" id="chooser-lines"></div>
+        <p class="chooser-note">第一条是主线路；主线路不通时，会按顺序自动换到备用线路，只在你选的地区里换。</p>
+      </div>
+    </section>
+
+    <section class="page" data-page="protect" hidden>
+      <h1>接下来 Windows 会请你确认一次</h1>
+      <p class="lead">这是开启保护唯一需要你授权的一步。</p>
+      <div class="uac">
+        <ul class="say">
+          <li><i class="ti ti-shield-lock" aria-hidden="true"></i><span>要改的是：让 Claude 只能通过刚选的线路上网，绕不过去。</span></li>
+          <li><i class="ti ti-arrow-back-up" aria-hidden="true"></i><span>随时可以撤销：卸载或点"解除保护"就会恢复原样。</span></li>
+          <li><i class="ti ti-info-circle" aria-hidden="true"></i><span>弹窗写着"未知发布者"是正常的，因为这个软件没有购买签名证书。点"是"继续；点"否"什么都不会改动。</span></li>
+        </ul>
+        <div>
+          <div class="mock" aria-hidden="true">
+            <div class="mt">用户账户控制</div>
+            <div class="mb">
+              <p>你要允许此应用对你的设备进行更改吗？</p>
+              <p><b>aeg.exe</b></p>
+              <p>发布者：未知</p>
+            </div>
+            <div class="mf"><span class="y">是</span><span>否</span></div>
+          </div>
+          <p class="mockcap">你会看到类似这样的窗口</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="working" hidden>
+      <h1>正在开启保护</h1>
+      <p class="lead">请保持这个窗口开着，完成后会自动进入下一步。</p>
+      <div class="card progress-card" id="progress-list"></div>
+    </section>
+
+    <section class="page" data-page="failed" hidden>
+      <h1>这次没有成功</h1>
+      <p class="lead">别担心，下面是这次的情况和下一步。</p>
+      <div class="card fail-card">
+        <div class="fail-row bad">
+          <span class="f-ic" aria-hidden="true"><i class="ti ti-alert-triangle"></i></span>
+          <div class="grow">
+            <p class="f-label">发生了什么</p>
+            <p class="f-text" id="fail-what"></p>
+          </div>
+        </div>
+        <div class="fail-row safe">
+          <span class="f-ic" aria-hidden="true"><i class="ti ti-shield-check"></i></span>
+          <div class="grow">
+            <p class="f-label">现在安全吗</p>
+            <p class="f-text" id="fail-safe"></p>
+          </div>
+        </div>
+        <div class="fail-row act">
+          <span class="f-ic" aria-hidden="true"><i class="ti ti-hand-click"></i></span>
+          <div class="grow">
+            <p class="f-label">点哪里</p>
+            <p class="f-text" id="fail-action"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="login" hidden>
+      <div class="done-hero">
+        <i class="ti ti-shield-check" aria-hidden="true"></i>
+        <div>
+          <p class="t">保护已开启，还差最后一步：登录</p>
+          <p class="d">点下面的按钮会打开 Aegis 主界面，并接着打开 Claude 网页，用你自己的账号登录就能开始对话。</p>
+        </div>
+      </div>
+      <p class="browser-note">如果你用邮箱登录：邮件里的链接请不要直接点，复制后点主界面首页的「粘贴登录链接」打开。</p>
+      <div class="card paste" hidden>
+        <label for="login-url">邮件里的登录链接打不开？</label>
+        <p class="hint">如果你用邮箱登录，邮件里的链接请不要直接点，复制后粘贴到这里打开。</p>
+        <div class="row">
+          <input id="login-url" type="url" placeholder="https://claude.ai/magic-link#..." autocomplete="off" spellcheck="false" aria-describedby="login-error">
+          <button class="btn" id="login-open" type="button">打开</button>
+        </div>
+        <p class="field-error" id="login-error" role="alert" hidden>这不是 Claude 的登录链接</p>
+      </div>
+      <p class="browser-note">专用浏览器是固定版本，不会自动更新；以后安装新版本的本程序时会一起更新。</p>
+    </section>
+  </main>
+
+  <div class="status-bar" id="status-bar" role="status" hidden>
+    <div class="status-inner">
+      <i class="ti ti-loader-2 spin" id="status-busy" aria-hidden="true"></i>
+      <i class="ti ti-alert-triangle" id="status-warn" aria-hidden="true"></i>
+      <span id="status-text"></span>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="foot-inner">
+      <div class="foot-left">
+        <p class="notice" id="notice" role="status" hidden></p>
+        <p class="note"><i class="ti ti-lock" aria-hidden="true"></i><span id="note-text"></span></p>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" id="back" type="button" hidden>上一步</button>
+        <button class="btn" id="secondary" type="button" hidden>复制求助信息</button>
+        <button class="btn primary" id="primary" type="button">继续</button>
+      </div>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

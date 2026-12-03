@@ -1,0 +1,89 @@
+:root {
+  /* 品牌橘 */
+  --brand-50: #fff7ed;
+  --brand-100: #ffedd5;
+  --brand-200: #fed7aa;
+  --brand-300: #fdba74;
+  --brand-400: #fb923c;
+  --brand-500: #f97316;
+  --brand-600: #ea580c;
+  --brand-700: #c2410c;
+
+  /* 底色与文字 */
+  --bg: #fffaf5;
+  --surface: #ffffff;
+  --surface-soft: #fff4ea;
+  --text: #2b1d12;
+  --text-2: #7a6656;
+  --text-3: #a8968a;
+
+  /* 边框与顶部区域 */
+  --line: #f0dccb;
+  --line-2: #e6d3c2;
+  --line-hover: #fcc79f;
+  --head-from: #fff1e4;
+  --head-to: #fff7f0;
+  --head-line: #fbe3cf;
+
+  /* 三种状态色 */
+  --ok-bg: #e9f7ef;
+  --ok: #16794a;
+  --ok-line: #bfe6cf;
+  --warn-bg: #fef9e6;
+  --warn: #8a6100;
+  --warn-line: #f3e1a3;
+  --bad-bg: #fdecec;
+  --bad: #b42323;
+
+  /* 质感 */
+  --shadow: 0 1px 2px rgba(140, 70, 20, .05), 0 6px 18px rgba(140, 70, 20, .06);
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --font: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+:root { }
+.brand-secondary { color: #8a7a70; white-space: nowrap; }
+/* 品牌标题（用户 2026-11-13 定，见 artifacts/plan-v3/naming.md）：只用英文名。
+   Aegis · Clavis = Great Vibes 铜版手写体 + 淡淡的鎏金伪 3D；后面跟破折号小字 — for Claude。
+   字体是随包子集：../fonts/brand-script-latin.woff（许可见 ../fonts/OFL-GreatVibes.txt）。 */
+@font-face {
+  font-family: "AegisBrandScript";
+  src: url("../fonts/brand-script-latin.woff") format("woff");
+  font-weight: 400;
+  font-display: block;
+}
+/* 英文：鎏金。古金渐变（中线附近明暗分界 = 金属反光）+ 顶部细亮边 + 底部 1px 暗金边 + 很淡的投影；不做厚度 */
+.brand-latin {
+  font-family: "AegisBrandScript", "Palatino Linotype", Georgia, serif;
+  font-weight: 400;
+  font-size: 1.36em;
+  line-height: 1;
+  letter-spacing: .01em;
+  padding: 0 .06em;
+  background: linear-gradient(180deg,
+    #dcab4f 0%, #c9933a 34%, #a87026 50%,
+    #85561a 54%, #a26c24 66%, #c79443 86%, #ddb05e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #a87026; /* 不支持 background-clip:text 时的退路 */
+  filter:
+    drop-shadow(0 -.5px 0 rgba(255, 244, 214, .8))
+    drop-shadow(0 1px 0 rgba(110, 66, 20, .5))
+    drop-shadow(0 2px 3px rgba(74, 36, 18, .14));
+}
+/* 破折号小字 for Claude */
+.brand-for {
+  margin-left: .5em;
+  font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: .5em;
+  letter-spacing: .03em;
+  color: #9a8577;
+  vertical-align: .12em;
+}@media (max-width: 600px) {
+  .brand-secondary { display: block; }
+  .brand-divider { display: none; }
+}

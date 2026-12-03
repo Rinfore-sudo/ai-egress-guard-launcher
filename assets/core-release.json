@@ -1,0 +1,8 @@
+{
+  "version": "v1.19.33",
+  "architecture": "windows-x64",
+  "fileName": "mihomo.exe",
+  "sha256": "926bfea2ce48a247d6a7ce4cf641980e416202d5e40fe4ee5c949089ace0e197",
+  "sourceArchive": "https://github.com/MetaCubeX/mihomo/archive/3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8.tar.gz",
+  "sourceRevision": "3f27ef39f8c96bbfbc8b0b9bb10f5c9ef60149d8"
+}

@@ -1,0 +1,173 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AI Egress Guard configuration",
+  "description": "Local-only configuration. Never commit a populated copy. See DESIGN.md section 6.",
+  "type": "object",
+  "required": ["schemaVersion", "mihomo", "egress", "protectedApps"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "type": "integer", "enum": [1] },
+    "mihomo": {
+      "type": "object",
+      "required": ["protectedListener", "protectedGroup", "pinnedEgress"],
+      "additionalProperties": false,
+      "properties": {
+        "controllerPipe": {
+          "type": ["string", "null"],
+          "description": "Named pipe name without the \\\\.\\pipe\\ prefix, e.g. verge-mihomo. Preferred over HTTP."
+        },
+        "controllerUrl": {
+          "type": ["string", "null"],
+          "description": "Must be loopback, e.g. http://127.0.0.1:9090"
+        },
+        "secretFile": {
+          "type": ["string", "null"],
+          "description": "Path to a file holding the controller secret (outside the repo)."
+        },
+        "secretEnvVar": { "type": ["string", "null"] },
+        "secret": { "type": ["string", "null"], "description": "Inline secret; prefer secretFile." },
+        "runtimeConfigPath": {
+          "type": ["string", "null"],
+          "description": "Generated runtime config (e.g. clash-verge.yaml). The controller API does not expose DNS or listeners, so DNS checks read this file."
+        },
+        "protectedListener": {
+          "type": "object",
+          "required": ["name", "port"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "bindHost": { "type": "string", "default": "127.0.0.1" }
+          }
+        },
+        "protectedGroup": { "type": "string" },
+        "protectedProcessPatterns": { "type": "array", "items": { "type": "string" }, "description": "Process path regexes rejected on ordinary proxy paths." },
+        "pinnedEgress": { "type": "string", "description": "Exact subscription node name Claude leaves through." },
+        "candidateEgress": {
+          "type": "array", "items": { "type": "string" },
+          "description": "Failover order when the pinned node is unreachable (PLAN-v2 3.4). Empty disables failover."
+        },
+        "candidateRule": {
+          "type": "object",
+          "description": "Rebuilds candidateEgress from the subscription by name keywords (PLAN-v2 3.5). Empty include keeps the hand-written list.",
+          "properties": {
+            "include": { "type": "array", "items": { "type": "string" } },
+            "exclude": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "nodeExcludeKeywords": {
+          "type": "array", "items": { "type": "string" },
+          "description": "Subscription entries that are not nodes (traffic left, expiry, website)."
+        },
+        "probeListener": {
+          "type": "object",
+          "description": "Loopback listener used only to test a candidate's exit before it is pinned."
+        },
+        "generalNode": {
+          "type": ["string", "null"],
+          "description": "Node the other apps use; written by the launcher. Null = direct. Never affects Claude."
+        },
+        "allowRejectMember": { "type": "boolean", "default": true },
+        "rejectName": { "type": "string", "default": "REJECT" },
+        "allowIndirectPinnedGroup": { "type": "boolean", "default": true },
+        "pinnedGroupName": { "type": ["string", "null"], "description": "Reporting only." }
+      }
+    },
+    "clash": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vergeDir": { "type": ["string", "null"], "description": "Clash Verge config directory (e.g. %APPDATA%\\io.github.clash-verge-rev.clash-verge-rev)." },
+        "scriptFile": { "type": ["string", "null"], "description": "Enhancement script bound to the active subscription; resolved from vergeDir if omitted." },
+        "vergeExe": { "type": "string", "description": "Clash Verge main executable." },
+        "mihomoExe": { "type": "string", "description": "Mihomo core executable, for offline config validation." }
+      }
+    },
+    "egress": {
+      "type": "object",
+      "required": ["probeEndpoints"],
+      "additionalProperties": false,
+      "description": "Set allowedAsns (network rule), or confirmed/expected (IP rule). One of the two is required by the loader.",
+      "properties": {
+        "allowedAsns": {
+          "type": "array", "items": { "type": "string", "pattern": "^(AS|as)?[0-9]+$" },
+          "description": "Network rule: the exit passes when its ASN is listed here (and its country is allowed)."
+        },
+        "allowedCountries": {
+          "type": "array", "items": { "type": "string", "minLength": 2, "maxLength": 2 },
+          "description": "ISO country codes for the network rule. Empty = any country."
+        },
+        "confirmed": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } },
+          "description": "IP rule (used when allowedAsns is empty): node name -> confirmed egress IPs or CIDRs."
+        },
+        "expected": { "type": "string", "description": "Legacy single expected IP/CIDR; folded into confirmed for the pinned node on load." },
+        "probeEndpoints": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "probeIntervalSec": { "type": "integer", "minimum": 60, "default": 300 },
+        "probeTimeoutSec": { "type": "integer", "minimum": 3, "default": 15 }
+      }
+    },
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mihomoDnsListen": { "type": "string", "default": "127.0.0.1:53" },
+        "protectedNamespaces": { "type": "array", "items": { "type": "string" }, "description": "Obsolete since v2 (ignored). NRPT covers claudeDomains." },
+        "nrptRulePrefix": { "type": "string", "default": "AEG-NRPT" },
+        "forbiddenNameserverSchemes": { "type": "array", "items": { "type": "string" } },
+        "requireLoopbackListen": { "type": "boolean", "default": true },
+        "claudeDomains": { "type": "array", "items": { "type": "string" }, "description": "Domains refused locally; resolved at the node for protected apps." },
+        "additionalBlockedDomains": { "type": "array", "items": { "type": "string" }, "description": "Additional domains refused on ordinary paths." },
+        "encryptedNameservers": { "type": "array", "items": { "type": "string" }, "description": "Encrypted upstreams for non-Claude resolution." }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recheckDebounceSec": { "type": "integer", "minimum": 0, "default": 3 },
+        "degradedMaxSec": { "type": "integer", "minimum": 60, "default": 1800 }
+      }
+    },
+    "protectedApps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string", "enum": ["claude-desktop", "claude-code", "dedicated-browser", "explicit"], "default": "explicit" },
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "inject": { "type": "string", "enum": ["electron-flags", "env", "none"], "default": "none" }
+        }
+      }
+    },
+    "codePrivacyEnv": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "DISABLE_TELEMETRY": { "type": "boolean", "default": false },
+        "DISABLE_ERROR_REPORTING": { "type": "boolean", "default": false },
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": { "type": "boolean", "default": false }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pollIntervalSec": { "type": "integer", "minimum": 1, "default": 5 },
+        "configHashIntervalSec": { "type": "integer", "minimum": 5, "default": 30 }
+      }
+    },
+    "quarantine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gracefulStopTimeoutSec": { "type": "integer", "minimum": 1, "default": 10 }
+      }
+    }
+  }
+}

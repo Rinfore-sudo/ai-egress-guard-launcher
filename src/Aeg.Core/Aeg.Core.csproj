@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Aeg.Core</AssemblyName>
+    <RootNamespace>Aeg.Core</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <EmbeddedResource Include="Clash\SubscriptionRules.js" />
+    <EmbeddedResource Include="Clash\SubscriptionDns.js" />
+    <EmbeddedResource Include="..\..\assets\core-release.json" LogicalName="Aeg.Core.core-release.json" />
+    <EmbeddedResource Include="..\..\assets\licenses\mihomo-GPL-3.0.txt" LogicalName="Aeg.Core.mihomo-GPL-3.0.txt" />
+    <InternalsVisibleTo Include="Aeg.Tests" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+  </ItemGroup>
+
+</Project>

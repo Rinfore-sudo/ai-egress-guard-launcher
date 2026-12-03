@@ -1,0 +1,95 @@
+// PLACEHOLDER COPY - every value below is fake.
+// Copy to %LOCALAPPDATA%\AiEgressGuard\guard.config.json (or %ProgramData%\AiEgressGuard\) and
+// fill in locally. Never commit a populated copy: it names your nodes, ISP and controller details.
+// Most of "mihomo"/"egress" can be filled from the launcher/CLI instead of by hand:
+//   aeg egress set --candidates <kw1,kw2,...> --asn <AS...> --country <CC>
+{
+  "schemaVersion": 1,
+
+  "mihomo": {
+    // Clash Verge Rev ships with the HTTP controller disabled and a named pipe enabled.
+    // Prefer the pipe (prefix match: Verge appends a hash); use controllerUrl only for a
+    // controller you explicitly enabled on loopback.
+    "controllerPipe": "verge-mihomo",
+    "controllerUrl": null,
+    "secretFile": null,
+    "secretEnvVar": null,
+    "secret": null,
+    // The runtime config Verge generates; DNS and listener checks read it.
+    "runtimeConfigPath": "C:\\Users\\<you>\\AppData\\Roaming\\io.github.clash-verge-rev.clash-verge-rev\\clash-verge.yaml",
+
+    "protectedListener": { "name": "aeg-protected-in", "port": 7901, "bindHost": "127.0.0.1" },
+    "protectedGroup": "AEG-PROTECTED",
+    // The single node Claude leaves through (exact subscription name).
+    "pinnedEgress": "<PINNED_NODE_NAME>",
+    // Failover order when the pinned node is unreachable (PLAN-v2 3.4). Include the pinned node
+    // too so the guard can switch back later. Empty disables failover.
+    "candidateEgress": ["<PINNED_NODE_NAME>", "<CANDIDATE_NODE_1>", "<CANDIDATE_NODE_2>"],
+    // Providers rename nodes. With a rule, the list above is rebuilt from the subscription before
+    // every check (PLAN-v2 3.5): survivors keep their order, new matches are appended. Every
+    // candidate still has to pass the exit rule before it is pinned. Empty include = hand-kept.
+    "candidateRule": { "include": ["<NODE_NAME_KEYWORD>"], "exclude": [] },
+    // Second loopback listener, only used to test a candidate's exit before pinning it.
+    "probeListener": { "name": "aeg-probe-in", "port": 7902, "bindHost": "127.0.0.1" },
+    "allowRejectMember": true,
+    "rejectName": "REJECT",
+    "allowIndirectPinnedGroup": true
+  },
+
+  "clash": {
+    "vergeDir": "C:\\Users\\<you>\\AppData\\Roaming\\io.github.clash-verge-rev.clash-verge-rev",
+    // Optional: resolved from vergeDir/profiles.yaml (the active subscription's script) if omitted.
+    "scriptFile": null,
+    "vergeExe": "C:\\Program Files\\Clash Verge\\clash-verge.exe",
+    "mihomoExe": "C:\\Program Files\\Clash Verge\\verge-mihomo.exe"
+  },
+
+  "egress": {
+    // Network rule: the exit passes when its ASN and country are allowed, whatever the exact IP
+    // ("native" residential nodes rotate their IP within the ISP). Looked up through 7901.
+    "allowedAsns": ["AS64500"],
+    "allowedCountries": ["<CC>"],
+    // Used only when allowedAsns is empty: per-node confirmed IPs or CIDRs.
+    "confirmed": {},
+    // Legacy single expected IP; folded into "confirmed" for the pinned node on load.
+    "expected": "",
+    // Must return a bare IP as plain text. (ping0.cc/ip now serves a captcha to programs.)
+    "probeEndpoints": ["https://api.ipify.org", "https://ipinfo.io/ip"],
+    "probeIntervalSec": 300,
+    "probeTimeoutSec": 15
+  },
+
+  "dns": {
+    "mihomoDnsListen": "127.0.0.1:53",
+    "nrptRulePrefix": "AEG-NRPT",
+    // Refused by the local resolver (NRPT -> Mihomo -> rcode refused); the protected apps
+    // resolve them at the node instead.
+    "claudeDomains": ["anthropic.com", "claude.ai", "claude.com", "claudeusercontent.com"],
+    // Additional blocked domains; omit this field to use the built-in defaults.
+    "additionalBlockedDomains": ["http-intake.logs.us5.datadoghq.com", "browser-intake-us5-datadoghq.com", "claudemcpcontent.com"],
+    "encryptedNameservers": ["tls://223.5.5.5:853", "tls://1.1.1.1:853"],
+    "forbiddenNameserverSchemes": ["dhcp://", "system"],
+    "requireLoopbackListen": true
+  },
+
+  "network": {
+    "recheckDebounceSec": 3,
+    "degradedMaxSec": 1800
+  },
+
+  "protectedApps": [
+    { "id": "claude-desktop", "kind": "claude-desktop", "inject": "electron-flags" },
+    { "id": "claude-code", "kind": "claude-code", "inject": "env" },
+    // The private Firefox ESR copy under %LOCALAPPDATA%\AiEgressGuard\browser (PF-24).
+    { "id": "dedicated-browser", "kind": "dedicated-browser", "inject": "none" }
+  ],
+
+  "codePrivacyEnv": {
+    "DISABLE_TELEMETRY": false,
+    "DISABLE_ERROR_REPORTING": false,
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": false
+  },
+
+  "monitor": { "pollIntervalSec": 5, "configHashIntervalSec": 30 },
+  "quarantine": { "gracefulStopTimeoutSec": 10 }
+}

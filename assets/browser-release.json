@@ -1,0 +1,8 @@
+{
+  "product": "firefox-esr",
+  "version": "153.7.0esr",
+  "locale": "zh-CN",
+  "fileName": "Firefox Setup 153.7.0esr.exe",
+  "sha256": "0952ef41ffc816264b00871fd3eb7bd7204c3ea55ae91ad6566f1ef1fac578a9",
+  "source": "https://ftp.mozilla.org/pub/firefox/releases/153.7.0esr/win64/zh-CN/"
+}
