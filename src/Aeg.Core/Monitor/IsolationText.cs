@@ -37,6 +37,8 @@ public static class IsolationText
         "recovery_release_failed" => "节点未能通过放行前出口核验",
         "recovery_recheck_failed" => "放行后完整检查未通过",
         "watchdog_lost" => "Aegis 的后台检查意外停止了",
+        "failover_closed" => "固定线路和备用线路当前都连不上或出口不符，已自动保持断网",
+        "builtin_quarantined" => "自带内核已处于断网隔离状态",
         _ => null
     };
 

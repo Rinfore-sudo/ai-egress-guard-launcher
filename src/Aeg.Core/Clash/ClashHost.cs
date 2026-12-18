@@ -34,6 +34,7 @@ public interface IClashHost
     HostResult FinalizeRuntime();
     HostResult ReleaseForRecovery() => FinalizeRuntime();
     bool RuntimeHealthy();
+    bool RuntimeHealthy(bool quarantineRelease) => RuntimeHealthy();
     void SaveLastGood();
     HostResult Rollback();
     HostResult RestartAndVerify();

@@ -52,8 +52,41 @@ public sealed class GuardController : IDisposable
     public string? IsolationReason { get; private set; }
     public bool ProtectionRemoved { get; private set; }
     public bool NeedsProtectionRecovery => ProtectionRemoved || State is GuardState.Quarantined or GuardState.Quarantining
-        || Clash.ClashHost.IsQuarantined(_config);
+        || IsHostQuarantined();
     internal Action<string>? ProtectionIsolationOverride { get; set; }
+    internal Func<GuardConfig, bool>? IsBuiltinQuarantinedOverride { get; set; }
+
+    private bool IsBuiltinQuarantined()
+        => _config.Clash.Mode == "builtin"
+            && (IsBuiltinQuarantinedOverride is { } check ? check(_config) : Clash.ClashHost.IsQuarantined(_config));
+
+    private bool IsHostQuarantined()
+        => _config.Clash.Mode == "builtin"
+            ? IsBuiltinQuarantined()
+            : Clash.ClashHost.IsQuarantined(_config);
+
+    /// <summary>判断当前状态是否应跳过监控 tick，避免预检并发抢态或隔离态重复轮询。</summary>
+    internal static bool ShouldSkipTickRound(GuardState state)
+        => state is GuardState.Quarantined or GuardState.Quarantining or GuardState.Preflighting;
+
+    /// <summary>计算预检结束后的最终状态：若预检期间已进入隔离/隔离中，绝不覆写回 Blocked 或 Ready。</summary>
+    internal static GuardState ResolvePreflightEndState(
+        GuardState currentState,
+        bool alreadyQuarantined,
+        bool preflightQuarantined,
+        bool protectionRemoved,
+        bool hostQuarantined,
+        bool blocksLaunch)
+    {
+        if (currentState is GuardState.Quarantined or GuardState.Quarantining)
+            return currentState;
+        if (preflightQuarantined || alreadyQuarantined || protectionRemoved || hostQuarantined)
+            return GuardState.Quarantined;
+        return blocksLaunch ? GuardState.Blocked : GuardState.Ready;
+    }
+
+    internal void SetStateForTest(GuardState state) => State = state;
+    internal void AttachMonitorForTest(MonitorRunner? monitor) => _monitor = monitor;
 
     private void PublishDiagSnapshot(PreflightOutcome? outcome, HelpFactsSnapshot? facts)
     {
@@ -159,7 +192,7 @@ public sealed class GuardController : IDisposable
             if (!client.SelectProxy(_config.Mihomo.ProtectedGroup, vergeTarget) || client.GetGroupNow(_config.Mihomo.ProtectedGroup) != vergeTarget)
                 return Clash.HostResult.Failure("finalize", "代理软件未能切回固定线路，请重试");
             return Clash.HostResult.Success();
-        }, () => RunPreflight(true, protectionRecovery: false, skipPreActions: true, reuseFromClosed: closedCheck),
+        }, () => RunPreflight(true, protectionRecovery: false, skipPreActions: true, reuseFromClosed: closedCheck, quarantineRelease: true),
         manageHostQuarantine: true,
         commitHost: () =>
         {
@@ -413,9 +446,10 @@ public sealed class GuardController : IDisposable
     }
 
     public PreflightOutcome? RunPreflight(bool includeProbe, bool? protectionRecovery = null)
-        => RunPreflight(includeProbe, protectionRecovery, skipPreActions: false, reuseFromClosed: null);
+        => RunPreflight(includeProbe, protectionRecovery, skipPreActions: false, reuseFromClosed: null, quarantineRelease: false);
 
-    internal PreflightOutcome? RunPreflight(bool includeProbe, bool? protectionRecovery, bool skipPreActions, PreflightOutcome? reuseFromClosed)
+    internal PreflightOutcome? RunPreflight(bool includeProbe, bool? protectionRecovery, bool skipPreActions,
+        PreflightOutcome? reuseFromClosed, bool quarantineRelease = false)
     {
         if (Accounts.AccountTransaction.BlocksRelease(out var accountReason)) { ForgetPassedCheck(); LastError = accountReason; Message?.Invoke(accountReason!); return null; }
         var alreadyQuarantined = State is GuardState.Quarantined or GuardState.Quarantining;
@@ -437,12 +471,12 @@ public sealed class GuardController : IDisposable
             DesktopUpdate.Reconcile(DesktopUpdateClassifier.Rules(facts.RootElement));
             DesktopUpdate.Observe(DesktopUpdateClassifier.Discover(ProtectedAppResolver.Resolve(_config, facts.RootElement), facts.RootElement), DesktopUpdateSession.Stop);
 
-            var isClosedRecovery = protectionRecovery ?? (ProtectionRemoved || alreadyQuarantined || Clash.ClashHost.IsQuarantined(_config));
+            var isClosedRecovery = protectionRecovery ?? (ProtectionRemoved || alreadyQuarantined || IsHostQuarantined());
             var reused20 = !isClosedRecovery ? PickReusableStaticCheck(reuseFromClosed, "PF-20") : null;
             var reused24 = !isClosedRecovery ? PickReusableStaticCheck(reuseFromClosed, "PF-24") : null;
             var outcome = isClosedRecovery
                 ? PreflightRunner.RunForProtectionRecovery(_config, facts.RootElement)
-                : PreflightRunner.Run(_config, facts.RootElement, includeProbe, reused20, reused24);
+                : PreflightRunner.Run(_config, facts.RootElement, includeProbe, reused20, reused24, quarantineRelease: quarantineRelease);
             if (_config.Clash.Mode == "builtin" && Accounts.AccountStore.HasState()) outcome = outcome with { Results = outcome.Results.Append(AccountConsistency.Result).ToArray() };
             var helpFacts = HelpFactsSnapshot.Capture(facts.RootElement, startedAt.LocalDateTime, _config);
             _apps = outcome.Apps;
@@ -473,7 +507,9 @@ public sealed class GuardController : IDisposable
                 IsolationReason = IsolationText.Reason(quarantine.Trigger, outcome, _config.Clash.Mode == "builtin");
                 Message?.Invoke(IsolationText.LogLine(IsolationReason, quarantine.Contained));
             }
-            SetState(quarantine is not null || alreadyQuarantined ? GuardState.Quarantined : outcome.BlocksLaunch ? GuardState.Blocked : GuardState.Ready);
+            // 预检结束前重新检查实时状态与宿主闭门隔离态，绝不用陈旧的 alreadyQuarantined 将 Quarantined 覆写回 Blocked/Ready。
+            SetState(ResolvePreflightEndState(State, alreadyQuarantined, quarantine is not null,
+                ProtectionRemoved, IsHostQuarantined(), outcome.BlocksLaunch));
             // Only a full check (with the exit probe, not the isolation-recovery variant) that passed and
             // isolated nothing may be reused by the next launch (W44).
             if (includeProbe && quarantine is null && !alreadyQuarantined && !outcome.BlocksLaunch && protectionRecovery != true
@@ -487,7 +523,13 @@ public sealed class GuardController : IDisposable
                 LastError = $"未通过: {ids}";
                 Message?.Invoke($"启动前检查未通过（{outcome.Blocking.Count()} 项）");
             }
-            else if (isClosedRecovery || State == GuardState.Quarantined)
+            else if (quarantineRelease && quarantine is null)
+            {
+                // 放行后全面复核已通过，状态仍保持隔离直到 RecoverProtectionCore 统一清 core/state.json 并切换至 Ready。
+                LastError = null;
+                Message?.Invoke($"放行后全面检查通过（{outcome.Results.Count} 项）");
+            }
+            else if (isClosedRecovery || State is GuardState.Quarantined or GuardState.Quarantining)
             {
                 // 闭门检查（未测 PF-11）或仍处隔离态时，不提前宣布「可以启动」。
                 LastError = null;
@@ -504,7 +546,8 @@ public sealed class GuardController : IDisposable
         {
             ForgetPassedCheck();
             LastError = ex.GetType().Name + ": " + ex.Message;
-            SetState(alreadyQuarantined ? GuardState.Quarantined : GuardState.Blocked);
+            SetState(ResolvePreflightEndState(State, alreadyQuarantined, preflightQuarantined: false,
+                ProtectionRemoved, IsHostQuarantined(), blocksLaunch: true));
             Message?.Invoke("检查失败: " + LastError);
             return null;
         }
@@ -681,6 +724,8 @@ public sealed class GuardController : IDisposable
             Message?.Invoke("固定节点连不上，正在按候选顺序寻找可用节点…");
             var failover = Clash.NodeFailover.TryFailover(_config, client, _audit, automatic: true);
             ReportFailover(failover);
+            if (!failover.Switched && IsBuiltinQuarantined() && IsolationReason is null)
+                IsolationReason = IsolationText.Reason(MonitorRunner.FailoverClosedTrigger, null, builtin: true);
             if (!failover.Switched && failover.Probes.All(p => p.DelayMs is null))
                 _lastFailoverDown = new(DateTimeOffset.Now, _config.Mihomo.PinnedEgress, CurrentCoreStartTicks(),
                     "固定线路与已试备用线路当前均未连通，保持断网（不会改走其他出口）");
@@ -715,6 +760,12 @@ public sealed class GuardController : IDisposable
     /// <summary>Starts the monitor loop's controller connection. Safe to call repeatedly.</summary>
     public bool StartMonitoring()
     {
+        if (State is GuardState.Quarantined or GuardState.Quarantining || IsHostQuarantined())
+        {
+            LastError = "当前处于隔离状态，无法开启持续检查。请先点「重新检查」或「一键修复」恢复后再开启。";
+            Message?.Invoke(LastError);
+            return false;
+        }
         if (_monitor is not null) return true;
         if (_apps.Count == 0)
         {
@@ -819,16 +870,39 @@ public sealed class GuardController : IDisposable
         Message?.Invoke("持续检查恢复正常。");
     }
 
-    /// <summary>False when no round ran (account operation in progress, isolated, monitor off).</summary>
+    private void SyncQuarantinedFromMonitor(MonitorReport report)
+    {
+        var q = report.LastQuarantine;
+        // The check ids stay in the audit log (rt_violation); the person reads the reason (W44).
+        IsolationReason = q?.Trigger == MonitorRunner.BuiltinQuarantinedTrigger && !string.IsNullOrWhiteSpace(IsolationReason)
+            ? IsolationReason
+            : IsolationText.Reason(q?.Trigger, null, _config.Clash.Mode == "builtin");
+        if (q is not null) Message?.Invoke(IsolationText.LogLine(IsolationReason, q.Contained));
+        SetState(GuardState.Quarantined);
+    }
+
+    /// <summary>False when no round ran (account operation in progress, preflighting, isolated, monitor off).</summary>
     private bool TickRound()
     {
         if (Accounts.AccountTransaction.BlocksRelease(out _)) return false;
-        if (State is GuardState.Quarantined or GuardState.Quarantining) return false;
+        if (ShouldSkipTickRound(State)) return false;
         var monitor = _monitor;
         if (monitor is null) return false;
         lock (monitor)
         {
         if (!ReferenceEquals(_monitor, monitor)) return false;
+        // 拿到 monitor 锁后复核一次状态，避免锁等待期间切入预检或已隔离态。
+        if (ShouldSkipTickRound(State)) return false;
+
+        // 运行态下若内置内核已进入受控闭门隔离态（core/state.json Quarantined=true），
+        // 立即同步执行隔离收口（停受保护进程、切入 Quarantined 并交由上层关闭持续检查），
+        // 避免状态僵死在 Running，也绝不进入 CheckGroup 将自家闭门 REJECT 误报为 RT-01。
+        if (IsBuiltinQuarantined())
+        {
+            monitor.EnterControlledQuarantine(MonitorRunner.BuiltinQuarantinedTrigger);
+            SyncQuarantinedFromMonitor(monitor.Report);
+            return true;
+        }
 
         // A maintenance window that has expired needs no special handling here: the next tick
         // simply sees the (now non-demoted) invariants again. But if it expired this tick and the
@@ -862,15 +936,12 @@ public sealed class GuardController : IDisposable
 
             if (report.State == GuardState.Quarantined)
             {
-                var q = report.LastQuarantine;
-                // The check ids stay in the audit log (rt_violation); the person reads the reason (W44).
-                IsolationReason = IsolationText.Reason(q?.Trigger, null, _config.Clash.Mode == "builtin");
-                if (q is not null) Message?.Invoke(IsolationText.LogLine(IsolationReason, q.Contained));
-                SetState(GuardState.Quarantined);
+                SyncQuarantinedFromMonitor(report);
             }
             else if (report.State == GuardState.Degraded)
             {
-                SetState(GuardState.Degraded);
+                if (State is not (GuardState.Quarantined or GuardState.Quarantining))
+                    SetState(GuardState.Degraded);
             }
             else if (State is GuardState.Launching or GuardState.Degraded or GuardState.Running)
             {

@@ -712,19 +712,32 @@ public static class CoreHost
         };
         return EgressProbe.Observe(fast, config.Mihomo.ProbeListener.Port, out _);
     }
-    internal static bool Healthy(GuardConfig config, ICoreRuntime runtime, bool accountRelease = false)
-        => DiagnoseHealth(config, runtime, accountRelease) is null;
+    internal static bool Healthy(GuardConfig config, ICoreRuntime runtime, bool accountRelease = false, bool quarantineRelease = false)
+        => DiagnoseHealth(config, runtime, accountRelease, quarantineRelease) is null;
 
     /// <summary>诊断自带内核运行状态并返回精确阶段码，健康时返回 null。</summary>
-    internal static string? DiagnoseHealth(GuardConfig config, ICoreRuntime runtime, bool accountRelease = false)
+    internal static string? DiagnoseHealth(GuardConfig config, ICoreRuntime runtime, bool accountRelease = false, bool quarantineRelease = false)
+        => DiagnoseHealthCore(config, runtime, accountRelease, quarantineRelease, DataDir, null, null, null, null);
+
+    /// <summary>支持测试注入只读环境观测的诊断实现；生产路径全部使用真实状态。</summary>
+    internal static string? DiagnoseHealthCore(
+        GuardConfig config,
+        ICoreRuntime runtime,
+        bool accountRelease,
+        bool quarantineRelease,
+        string dataDir,
+        Func<GuardConfig, CoreIdentity?>? readIdentity,
+        Func<IReadOnlyList<OwnedEndpoint>>? readListeners,
+        Func<GuardConfig, string?>? getMode,
+        Func<bool>? accountBlocksRelease)
     {
         try
         {
-            var identity = ReadIdentity(config);
+            var identity = readIdentity is not null ? readIdentity(config) : ReadIdentity(config);
             if (identity is null) return "identity-missing";
-            var configState = BuiltinTransaction.InspectConfig(config);
+            var configState = BuiltinTransaction.InspectConfig(config, dataDir);
             if (configState != ScriptState.Current) return $"config-state:{configState}";
-            var listeners = TcpOwners.ReadListeners();
+            var listeners = readListeners is not null ? readListeners() : TcpOwners.ReadListeners();
             var dnsEndpoint = DnsEndpoint.Parse(config.Dns.MihomoDnsListen);
             var dns = RuntimeDnsConfig.TryLoad(config.Mihomo.RuntimeConfigPath);
             if (dns is null || !DnsEndpoint.Parse(dns.Listen).Equals(dnsEndpoint)) return "dns-config-mismatch";
@@ -732,15 +745,17 @@ public static class CoreHost
                 .Any(protocol => !BuiltinDns.Owns(dnsEndpoint, protocol, listeners, identity))) return "dns-port-53";
             if (new[] { config.Mihomo.ProtectedListener, config.Mihomo.ProbeListener, config.Mihomo.ToolsListener }
                 .Any(spec => !BuiltinDns.Owns(new(System.Net.IPAddress.Parse(spec.BindHost), spec.Port), System.Net.Sockets.ProtocolType.Tcp, listeners, identity))) return "listener-port";
-            using var client = MihomoClient.FromConfig(config);
-            if (client.GetMode() != "rule") return "mode-not-rule";
+            var mode = getMode is not null ? getMode(config) : ReadMode(config);
+            if (mode != "rule") return "mode-not-rule";
             var state = runtime.Read(config);
             if (global::Aeg.Core.Install.Finalize.ClosedPinned(state))
             {
                 var closedErr = global::Aeg.Core.Install.Finalize.ValidateRuntime(config, global::Aeg.Core.Install.Finalize.ForClosedValidation(config, state));
                 return closedErr is null ? null : $"validate-runtime:{closedErr}";
             }
-            if (IsQuarantined() || !accountRelease && Accounts.AccountTransaction.BlocksRelease(out _) || config.SetupStage == "bootstrap")
+            var quarantined = ReadQuarantined(dataDir);
+            var blockedByAccount = accountBlocksRelease is not null ? accountBlocksRelease() : Accounts.AccountTransaction.BlocksRelease(out _);
+            if (!quarantineRelease && quarantined || !accountRelease && blockedByAccount || config.SetupStage == "bootstrap")
             {
                 if (state.Protected?.Now != "REJECT" || state.Probe?.Now != "REJECT") return "quarantine-group-not-reject";
                 state = state with { Protected = state.Protected with { Now = ClashProvisioner.PinnedGroupName } };
@@ -751,5 +766,11 @@ public static class CoreHost
             return err is null ? null : $"validate-runtime:{err}";
         }
         catch (Exception ex) { return $"exception:{ex.GetType().Name}"; }
+    }
+
+    private static string? ReadMode(GuardConfig config)
+    {
+        using var client = MihomoClient.FromConfig(config);
+        return client.GetMode();
     }
 }

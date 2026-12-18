@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Aeg.Core;
@@ -38,9 +41,11 @@ internal static partial class Program
                 Listener(c.Mihomo.ProbeListener, ClashProvisioner.ProbeGroupName),
                 new RuntimeListener { Name = c.Mihomo.ToolsListener.Name, Type = "mixed", Listen = "127.0.0.1", Port = 7903 } },
                 new(new[] { ClashProvisioner.PinnedGroupName, "REJECT" }, Closed ? "REJECT" : ClashProvisioner.PinnedGroupName),
-                new(new[] { MissingPinned ? "REJECT" : c.Mihomo.PinnedEgress }, MissingPinned ? "REJECT" : c.Mihomo.PinnedEgress), new(new[] { "REJECT" }, "REJECT"), false, rules, "always", ScriptState.Current);
+                new(new[] { MissingPinned ? "REJECT" : c.Mihomo.PinnedEgress }, MissingPinned ? "REJECT" : c.Mihomo.PinnedEgress),
+                ProbeNow is null ? new(new[] { "REJECT" }, "REJECT") : new(new[] { "REJECT", ProbeNow }, ProbeNow), false, rules, "always", ScriptState.Current);
         }
         public bool Closed, MissingPinned;
+        public string? ProbeNow;
         public EgressInfo? Observe(GuardConfig c, int port) { Probes++; if (port != 7901) throw new IOException(); return Observation; }
     }
     private sealed class TransactionFixture
@@ -190,5 +195,96 @@ internal static partial class Program
         f.Starts = 0; f.Config.ProtectionIncomplete = false;
         Check("B3 stale snapshot recovery cleans transaction without restart loop",
             txStale.Recover(f.Config).Ok && !f.Files.Exists(f.Paths.Transaction) && f.Starts == 0 && !f.Config.ProtectionIncomplete);
+
+        // Bug 2b：新节点与回滚旧节点均 ExitUnknown 时，RecoverLocked 写 CoreState(true) 闭门拉起并返回 recovered-closed，
+        // Apply 仍保持 apply-rolled-back 并在 Detail 中显式传达已进入受控闭门断网态。
+        f = new();
+        var closedStarts = 0;
+        var txClosed = new BuiltinTransaction(f.Files, f.Runtime, f.Data,
+            _ =>
+            {
+                closedStarts++;
+                var quarantined = f.Files.Exists(f.Paths.State)
+                    && JsonSerializer.Deserialize<CoreHost.CoreState>(f.Files.Read(f.Paths.State))?.Quarantined == true;
+                if (!quarantined) return HostResult.Failure(CoreHost.ExitUnknown);
+                f.Runtime.Closed = true;
+                return HostResult.Success();
+            },
+            _ => HostResult.Success(),
+            () => f.Source, () => new FinalizeScope(), () => new FinalizeScope());
+        var appliedClosed = txClosed.Apply(f.Config, null, NodeSelection.FromConfig(f.Config) with { Pinned = "alternate" }, false);
+        var closedState = f.Files.Exists(f.Paths.State)
+            ? JsonSerializer.Deserialize<CoreHost.CoreState>(f.Files.Read(f.Paths.State))
+            : null;
+        Check("B3 apply rollback into closed state persists quarantine and signals closed fallback",
+            !appliedClosed.Ok && appliedClosed.Code == "apply-rolled-back"
+            && appliedClosed.Detail.Contains("受控闭门断网态", StringComparison.Ordinal)
+            && closedStarts == 3 && !f.Files.Exists(f.Paths.Transaction)
+            && closedState?.Quarantined == true && f.Config.Mihomo.PinnedEgress == "fixture");
+
+        // W69：自带内核解除隔离 PF-28（quarantineRelease）与纯净版本号检查。
+        var w69Dir = Path.Combine(Path.GetTempPath(), "aeg-w69-health-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var w69Paths = BuiltinPaths.For(w69Dir);
+            var w69Cfg = Bootstrap.CreateBuiltinDraft(Path.Combine(w69Dir, "guard.config.json"));
+            w69Cfg.SetupStage = null;
+            w69Cfg.Mihomo.PinnedEgress = "fixture";
+            w69Cfg.Mihomo.CandidateEgress = new() { "fixture" };
+            w69Cfg.Egress.AllowedAsns = new() { "AS64500" };
+            w69Cfg.Egress.AllowedCountries = new() { "US" };
+            w69Cfg.Mihomo.RuntimeConfigPath = w69Paths.Config;
+            const string w69SubYaml = "proxies: [{name: fixture, type: socks5, server: 192.0.2.1, port: 1080}]";
+            var w69Nodes = ClashSubscription.Parse(w69SubYaml);
+            Directory.CreateDirectory(Path.GetDirectoryName(w69Paths.Config)!);
+            File.WriteAllText(w69Paths.Subscription, w69SubYaml, new UTF8Encoding(false));
+            File.WriteAllText(w69Paths.Config, BuiltinConfig.Build(w69Cfg, w69Nodes), new UTF8Encoding(false));
+            CoreHost.WriteQuarantined(w69Dir, true);
+
+            var dnsEp = DnsEndpoint.Parse(w69Cfg.Dns.MihomoDnsListen);
+            var w69Id = new CoreIdentity(4242, 638000000000000000L, w69Paths.Exe, new string('0', 64), "aeg-mihomo");
+            var w69Listeners = new OwnedEndpoint[]
+            {
+                new(dnsEp.AddressFamily, ProtocolType.Tcp, dnsEp, w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath),
+                new(dnsEp.AddressFamily, ProtocolType.Udp, dnsEp, w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath),
+                new(AddressFamily.InterNetwork, ProtocolType.Tcp, new(IPAddress.Parse(w69Cfg.Mihomo.ProtectedListener.BindHost), w69Cfg.Mihomo.ProtectedListener.Port), w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath),
+                new(AddressFamily.InterNetwork, ProtocolType.Tcp, new(IPAddress.Parse(w69Cfg.Mihomo.ProbeListener.BindHost), w69Cfg.Mihomo.ProbeListener.Port), w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath),
+                new(AddressFamily.InterNetwork, ProtocolType.Tcp, new(IPAddress.Parse(w69Cfg.Mihomo.ToolsListener.BindHost), w69Cfg.Mihomo.ToolsListener.Port), w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath)
+            };
+            var w69Rt = new TransactionRuntime { Closed = false };
+            string? RunDiagnose(bool quarantineRelease, bool accountBlocks = false) => CoreHost.DiagnoseHealthCore(
+                w69Cfg, w69Rt, accountRelease: false, quarantineRelease: quarantineRelease, dataDir: w69Dir,
+                _ => w69Id, () => w69Listeners, _ => "rule", () => accountBlocks);
+
+            // 1) quarantineRelease=false 时，core/state.json=true 且保护组非 REJECT 仍必返 quarantine-group-not-reject（fail-closed 未退化）。
+            var strictWhileOpen = RunDiagnose(quarantineRelease: false);
+            w69Rt.Closed = true;
+            var strictWhileClosed = RunDiagnose(quarantineRelease: false);
+            Check("W69 DiagnoseHealth fails closed with quarantine-group-not-reject when quarantineRelease=false",
+                strictWhileOpen == "quarantine-group-not-reject" && strictWhileClosed is null);
+
+            // 2) quarantineRelease=true 时，AEG-PROTECTED=AEG-PINNED-EGRESS 且 AEG-PROBE=REJECT 返回 null；
+            //    一旦 AEG-PROBE!=REJECT、AEG-PROTECTED!=AEG-PINNED-EGRESS 或账号事务阻断，仍严格失败。
+            w69Rt.Closed = false;
+            var releaseHealthy = RunDiagnose(quarantineRelease: true);
+            w69Rt.ProbeNow = "fixture";
+            var releaseProbeOpen = RunDiagnose(quarantineRelease: true);
+            w69Rt.ProbeNow = null;
+            w69Rt.Closed = true;
+            var releaseStillRejected = RunDiagnose(quarantineRelease: true);
+            w69Rt.Closed = false;
+            var releaseAccountBlocked = RunDiagnose(quarantineRelease: true, accountBlocks: true);
+            Check("W69 DiagnoseHealth validates open runtime strictly when quarantineRelease=true",
+                releaseHealthy is null
+                && releaseProbeOpen == "validate-runtime:PF-05"
+                && releaseStillRejected == "validate-runtime:protected-path"
+                && releaseAccountBlocked == "quarantine-group-not-reject");
+
+            // 3) AssemblyInformationalVersion 不含 +commitsha 后缀，版本干净展示。
+            var infoVersion = typeof(CoreHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            Check("W69 AssemblyInformationalVersion omits source revision suffix",
+                !string.IsNullOrWhiteSpace(infoVersion) && !infoVersion.Contains('+', StringComparison.Ordinal));
+        }
+        finally { try { if (Directory.Exists(w69Dir)) Directory.Delete(w69Dir, true); } catch { } }
     }
 }

@@ -83,6 +83,45 @@ internal static partial class Program
             Check("desktop update discovers staged version before launch", DesktopUpdateClassifier.Discover([new() { Id = "desktop", Kind = "claude-desktop", Executables = [oldFile] }], facts.RootElement, Signed).SequenceEqual([newFile]));
             var invalid = Preflight.CheckCoverage(ctx, apps, facts.RootElement, _ => new(false, ""));
             Check("desktop update PF-10 bad signature still leak", invalid.Leak && invalid.Status == CheckStatus.Fail);
+
+            // MSIX 原地升级旧目录被移入 Deleted 时的验签回退与 fail-closed 定向验证。
+            var embeddedPeer = Path.Combine(Path.GetDirectoryName(root)!, "Claude-Data", "claude_pzs8sxrjxfjjc", "claude-code", "2.1.345", "a93061786b48", "claude.exe");
+            var standalonePeer = Path.Combine(Path.GetDirectoryName(root)!, ".local", "bin", "claude.exe");
+            var foreignPeer = Path.Combine(Path.GetDirectoryName(root)!, "browser", "firefox.exe");
+            foreach (var p in new[] { embeddedPeer, standalonePeer, foreignPeer }) { Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllBytes(p, []); }
+            var rulesWithEmbedded = DesktopRules(oldFile, embeddedPeer);
+            var rulesWithStandalone = DesktopRules(oldFile, standalonePeer);
+            var rulesWithForeign = DesktopRules(oldFile, foreignPeer);
+            DesktopSignature RealLikeSig(string p) => File.Exists(p) ? Signed(p) : new(false, "");
+
+            // 1) 旧 MSIX 仍存在于磁盘但签名不匹配/无效时，必须拒绝且不得绕过回退到同类锚点。
+            Check("desktop update existing old with bad or mismatched signer must not fallback",
+                !DesktopUpdateClassifier.IsUpdate(newFile, rulesWithEmbedded, p => p.Equals(oldFile, StringComparison.OrdinalIgnoreCase) ? new(true, "CN=Other") : Signed(p))
+                && !DesktopUpdateClassifier.IsUpdate(newFile, rulesWithEmbedded, p => p.Equals(oldFile, StringComparison.OrdinalIgnoreCase) ? new(false, "") : Signed(p)));
+
+            // 2) 旧 MSIX 已被 AppX 删除时，优先以磁盘上已覆盖的嵌入式或独立 Claude Code 锚点放行。
+            File.Delete(oldFile);
+            Check("desktop update deleted old falls back to covered Claude peer anchor",
+                DesktopUpdateClassifier.IsUpdate(newFile, rulesWithEmbedded, RealLikeSig)
+                && DesktopUpdateClassifier.IsUpdate(newFile, rulesWithStandalone, RealLikeSig));
+
+            // 3) 旧 MSIX 已被删除但候选签名不匹配、无效或仅存在非 Claude 锚点时，必须 fail-closed 拒绝。
+            Check("desktop update deleted old rejects mismatched signer, invalid sig, or non-Claude peer",
+                !DesktopUpdateClassifier.IsUpdate(newFile, rulesWithEmbedded, p => p.Equals(newFile, StringComparison.OrdinalIgnoreCase) ? new(true, "CN=Evil") : RealLikeSig(p))
+                && !DesktopUpdateClassifier.IsUpdate(newFile, rulesWithEmbedded, p => p.Equals(newFile, StringComparison.OrdinalIgnoreCase) ? new(false, "") : RealLikeSig(p))
+                && !DesktopUpdateClassifier.IsUpdate(newFile, rulesWithForeign, RealLikeSig));
+
+            // 4) 纯 Desktop 无同类锚点且旧目录已删时，仅当证书 Subject 派生 MSIX PublisherId 严格一致才放行。
+            const string anthropicSubject = "CN=\"Anthropic, PBC\", O=\"Anthropic, PBC\", L=San Francisco, S=California, C=US, SERIALNUMBER=4860621, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US";
+            var pubId = DesktopUpdateClassifier.ComputeAppxPublisherId(anthropicSubject);
+            var oldRealPub = Path.Combine(root, $"Claude_19.9903.1.0_x64__{pubId}", "app", "Claude.exe");
+            var newRealPub = oldRealPub.Replace("19.9903.1.0", "19.28495.1.0");
+            Directory.CreateDirectory(Path.GetDirectoryName(newRealPub)!); File.WriteAllBytes(newRealPub, []);
+            var desktopOnlyRules = DesktopRules(oldRealPub);
+            Check("desktop update deleted old without peers validates MSIX PublisherId binding",
+                pubId == "pzs8sxrjxfjjc"
+                && DesktopUpdateClassifier.IsUpdate(newRealPub, desktopOnlyRules, p => File.Exists(p) ? new(true, anthropicSubject) : new(false, ""))
+                && !DesktopUpdateClassifier.IsUpdate(newRealPub, desktopOnlyRules, p => File.Exists(p) ? new(true, "CN=Evil, O=Evil") : new(false, "")));
         }
         finally { if (Directory.Exists(Path.GetDirectoryName(root))) Directory.Delete(Path.GetDirectoryName(root)!, true); }
     }

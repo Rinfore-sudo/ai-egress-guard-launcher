@@ -525,8 +525,24 @@ internal sealed partial class GuardSession : IDisposable
         if (!on) lock (_sync) _monitorManuallyDisabled = true;
         if (on)
         {
-            bool started;
-            lock (_monitorStartSync) started = _controller.StartMonitoring();
+            var started = false;
+            var blockedByQuarantine = false;
+            lock (_monitorStartSync)
+            {
+                // 隔离态或自带内核处于受控闭门隔离态时禁止开启持续检查，避免闭门期并发监控误报 RT-01。
+                if (_controller.State is GuardState.Quarantined or GuardState.Quarantining || ClashHost.IsQuarantined(_config))
+                    blockedByQuarantine = true;
+                else
+                    started = _controller.StartMonitoring();
+            }
+            if (blockedByQuarantine)
+            {
+                const string blocked = "当前处于隔离状态，无法开启持续检查。请先点「重新检查」或「一键修复」恢复后再开启。";
+                Log(blocked);
+                Notice?.Invoke(blocked, false);
+                Publish();
+                return;
+            }
             MonitorEnabled = started;
             if (MonitorEnabled)
             {
@@ -552,7 +568,8 @@ internal sealed partial class GuardSession : IDisposable
     private void MonitorTick()
     {
         if (SystemShutdown.IsShuttingDown) return;
-        lock (_sync) { if (_monitorBusy || _quittingBuiltin || _disposed || !MonitorEnabled || _controller.DesktopUpdate.View?.State == "working") return; _monitorBusy = true; }
+        // 预检、修复或启动进行中（_busy）跳过本轮监控 tick，避免与预检并发抢态。
+        lock (_sync) { if (_monitorBusy || _busy || _quittingBuiltin || _disposed || !MonitorEnabled || _controller.DesktopUpdate.View?.State == "working") return; _monitorBusy = true; }
         try
         {
             GuardState state;

@@ -114,6 +114,13 @@ public sealed class MonitorRunner : IDisposable
     public MonitorReport Report { get; } = new();
     public TrafficWatch? Watch { get; set; }
 
+    internal const string FailoverClosedTrigger = "failover_closed";
+    internal const string BuiltinQuarantinedTrigger = "builtin_quarantined";
+    internal Func<GuardConfig, string, AuditLog, string?, bool, FailoverResult>? SwitchFailoverOverride { get; set; }
+    internal Func<bool>? ConnectControllerOverride { get; set; }
+    internal Func<GuardConfig, bool>? IsBuiltinQuarantinedOverride { get; set; }
+    internal Func<string, QuarantineReport>? QuarantineOverride { get; set; }
+
     public static InvariantResult EvaluateLoopback(LoopbackSnapshot snapshot)
     {
         if (snapshot.ObservationFailed) return new("RT-19", false, "回环连接观察失败", false);
@@ -231,7 +238,15 @@ public sealed class MonitorRunner : IDisposable
 
         // Pinned node down for a while and candidates configured: switch before judging, so the
         // checks below (and the forced egress probe) see the new node.
-        MaybeFailover();
+        if (MaybeFailover()) return;
+
+        // 若自带内核已处于受控闭门隔离态（core/state.json Quarantined=true），同步收口隔离态并结束本轮，
+        // 避免 CheckGroup 将自家闭门 REJECT 误判为 RT-01（外部篡改不会将 state.json 写为 true）。
+        if (IsBuiltinQuarantined())
+        {
+            EnterControlledQuarantine(BuiltinQuarantinedTrigger);
+            return;
+        }
 
         // RT-12: detect network change first; it may force an immediate probe this tick.
         CheckNetworkChange(facts);
@@ -299,8 +314,7 @@ public sealed class MonitorRunner : IDisposable
         {
             var ids = string.Join(",", findings.Violations);
             Report.State = GuardState.Quarantining;
-            var report = QuarantineRunner.Execute(
-                _config, _apps, _mihomo, ids, _audit, Report.LastCleanAt);
+            var report = ExecuteQuarantine(ids);
             Report.LastQuarantine = report;
             Report.State = GuardState.Quarantined;
             _audit.Write("rt_violation", new
@@ -920,25 +934,27 @@ public sealed class MonitorRunner : IDisposable
     /// checks, so it runs beside the ticks: one tick starts it, a later tick acts on the result.
     /// Claude stays cut off meanwhile (the pinned node is down), so nothing is exposed by waiting.
     /// </summary>
-    private void MaybeFailover()
+    private bool MaybeFailover()
     {
-        if (Accounts.AccountTransaction.BlocksRelease(out _)) return;
-        if (_mihomo is null) return;
+        if (Accounts.AccountTransaction.BlocksRelease(out _)) return false;
+        if (_mihomo is null) return false;
         ProbeChannel.EnsureClosed(_config, _mihomo, _audit);
         MaybeSyncNodes();
 
-        if (_config.Mihomo.FailoverMode == "fixed") { if (_vetJob?.IsCompleted == true) _vetJob = null; return; }
+        if (_config.Mihomo.FailoverMode == "fixed") { if (_vetJob?.IsCompleted == true) _vetJob = null; return false; }
 
         if (_vetJob is not null)
         {
-            if (!_vetJob.IsCompleted) return;
+            if (!_vetJob.IsCompleted) return false;
             var (vet, pinnedAtStart) = _vetJob.Result;
             _vetJob = null;
-            FinishFailover(vet, pinnedAtStart);
-            return;
+            return FinishFailover(vet, pinnedAtStart);
         }
 
-        if (NodeFailover.Order(_config).Count == 0) return;
+        // 内置内核已处于受控闭门态时不再发起新的后台切线测速。
+        if (IsBuiltinQuarantined()) return false;
+
+        if (NodeFailover.Order(_config).Count == 0) return false;
 
         // A maintenance window means our own operation is restarting / rewriting the core: delay tests
         // fail for reasons that say nothing about the node. Counting them switched Claude's fixed node
@@ -947,10 +963,10 @@ public sealed class MonitorRunner : IDisposable
         {
             _nodeFailStreak = 0;
             _maintenanceEndedAt = null;
-            return;
+            return false;
         }
         _maintenanceEndedAt ??= DateTime.UtcNow;
-        if (DateTime.UtcNow - _maintenanceEndedAt < TimeSpan.FromSeconds(30)) return; // core just restarted
+        if (DateTime.UtcNow - _maintenanceEndedAt < TimeSpan.FromSeconds(30)) return false; // core just restarted
 
         GroupSnapshot? inner = null;
         try { inner = _mihomo.TryGetGroup(ClashProvisioner.PinnedGroupName); } catch { }
@@ -958,9 +974,9 @@ public sealed class MonitorRunner : IDisposable
         if (!gone && _mihomo.TestNodeDelay(_config.Mihomo.PinnedEgress, 5000) is not null)
         {
             _nodeFailStreak = 0;
-            return;
+            return false;
         }
-        if (!gone && ++_nodeFailStreak < FailoverAfterFailedTicks) return;
+        if (!gone && ++_nodeFailStreak < FailoverAfterFailedTicks) return false;
         _nodeFailStreak = 0;
 
         var pinned = _config.Mihomo.PinnedEgress;
@@ -979,28 +995,86 @@ public sealed class MonitorRunner : IDisposable
                 return (new VetResult(null, "测试候选节点失败: " + ex.GetType().Name, Array.Empty<CandidateProbe>()), pinned);
             }
         });
+        return false;
     }
 
-    private void FinishFailover(VetResult vet, string pinnedAtStart)
+    private bool ReconnectController()
+        => ConnectControllerOverride is { } connect ? connect() : ConnectController();
+
+    private bool IsBuiltinQuarantined()
+        => _config.Clash.Mode == "builtin"
+            && (IsBuiltinQuarantinedOverride is { } check ? check(_config) : ClashHost.IsQuarantined(_config));
+
+    private QuarantineReport ExecuteQuarantine(string trigger)
     {
-        if (Accounts.AccountTransaction.BlocksRelease(out _)) return;
-        if (_config.Mihomo.FailoverMode == "fixed") return;
+        if (QuarantineOverride is { } execute)
+            return execute(trigger);
+        // 跨进程事务重启进入闭门态时，旧管道身份可能已失效，隔离前先确保连接到当前内核。
+        if (_mihomo is null || _mihomo.TryGetVersion() is null)
+            ConnectController();
+        return QuarantineRunner.Execute(_config, _apps, _mihomo, trigger, _audit, Report.LastCleanAt);
+    }
+
+    /// <summary>同步执行受控闭门隔离收口（确认断网并停止受保护进程），避免将自家闭门 REJECT 误报为 RT-01。</summary>
+    internal void EnterControlledQuarantine(string trigger)
+    {
+        Report.State = GuardState.Quarantining;
+        var report = ExecuteQuarantine(trigger);
+        Report.LastQuarantine = report;
+        Report.State = GuardState.Quarantined;
+        _audit.Write("controlled_quarantine", new
+        {
+            trigger,
+            contained = report.Contained,
+            exposureWindowSec = report.ExposureWindowSec
+        });
+    }
+
+    /// <summary>
+    /// 落地候选取线切换。返回 true 表示切换回滚已落入内置内核受控闭门态并完成隔离收口，
+    /// 调用方应立即结束本轮 Tick，避免后续 CheckGroup 把自家闭门 REJECT 误判为 RT-01。
+    /// </summary>
+    internal bool FinishFailover(VetResult vet, string pinnedAtStart)
+    {
+        if (Accounts.AccountTransaction.BlocksRelease(out _)) return false;
+        if (_config.Mihomo.FailoverMode == "fixed") return false;
+        var switchAttempted = vet.Node is not null;
         var result = vet.Node is null
             ? new FailoverResult(false, false, null, vet.Detail, vet.Probes)
-            : NodeFailover.SwitchTo(_config, vet.Node, _audit, pinnedAtStart, automatic: true) with { Probes = vet.Probes };
+            : (SwitchFailoverOverride is { } switchFailover
+                ? switchFailover(_config, vet.Node, _audit, pinnedAtStart, true)
+                : NodeFailover.SwitchTo(_config, vet.Node, _audit, pinnedAtStart, automatic: true)) with { Probes = vet.Probes };
         Report.LastFailover = result;
         Report.FailoverAttempts++;
-        if (!result.Switched) return;
 
-        // Clash was restarted: the pipe name may have changed, and the new exit must be proven
-        // in this very tick. An exit not confirmed for the new node is a violation (RT-06).
-        ConnectController();
-        _forceProbeNext = true;
-        if (!_inMaintenance && MaintenanceWindow.IsActive(out var reason))
+        // 只要执行过切线事务（即便切换失败回滚），内置内核/Clash 均可能已重启并更换 PID/管道，
+        // 必须先重连控制器绑定最新管道，避免同轮 CheckGroup 使用旧管道抛出 InvalidOperationException。
+        if (switchAttempted)
         {
-            _inMaintenance = true;
-            NoteMaintenanceTransition(reason);
+            if (ReconnectController())
+                _audit.Write("controller_reconnected", new { reason = result.Switched ? "failover_switched" : "failover_rollback" });
+            if (!_inMaintenance && MaintenanceWindow.IsActive(out var reason))
+            {
+                _inMaintenance = true;
+                NoteMaintenanceTransition(reason);
+            }
         }
+
+        if (!result.Switched)
+        {
+            // 内置模式切换失败回滚时，若旧节点同样不可用/出口不符导致 RecoverLocked 落入受控闭门态，
+            // 立即在同轮完成隔离收口（停进程、同步状态并关闭持续检查），不再留到维护窗后误判 RT-01。
+            if (switchAttempted && IsBuiltinQuarantined())
+            {
+                EnterControlledQuarantine(FailoverClosedTrigger);
+                return true;
+            }
+            return false;
+        }
+
+        // Clash was restarted: the new exit must be proven in this very tick (RT-06).
+        _forceProbeNext = true;
+        return false;
     }
 
     /// <summary>Reconnects (re-resolving the pipe name) only when the current client is dead.</summary>
@@ -1012,7 +1086,7 @@ public sealed class MonitorRunner : IDisposable
         }
         catch { /* fall through to reconnect */ }
 
-        if (ConnectController())
+        if (ReconnectController())
             _audit.Write("controller_reconnected", new { });
     }
 }

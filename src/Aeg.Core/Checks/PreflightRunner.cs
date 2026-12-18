@@ -32,9 +32,16 @@ public static class PreflightRunner
     public static PreflightOutcome Run(GuardConfig config, JsonElement facts, bool includeProbe = false)
         => RunCore(config, facts, includeProbe, true);
 
+    public static PreflightOutcome Run(GuardConfig config, JsonElement facts, bool includeProbe, bool quarantineRelease)
+        => RunCore(config, facts, includeProbe, true, quarantineRelease: quarantineRelease);
+
     internal static PreflightOutcome Run(GuardConfig config, JsonElement facts, bool includeProbe,
-        CheckResult? reusedPf20, CheckResult? reusedPf24)
-        => RunCore(config, facts, includeProbe, true, reusedPf20: reusedPf20, reusedPf24: reusedPf24);
+        CheckResult? reusedPf20, CheckResult? reusedPf24, bool quarantineRelease = false)
+        => RunCore(config, facts, includeProbe, true, quarantineRelease: quarantineRelease, reusedPf20: reusedPf20, reusedPf24: reusedPf24);
+
+    // 隔离放行后的全面复核：此时磁盘 core/state.json 仍保持 true 直到复核通过再清零，允许 PF-28 按放行态严格校验运行结构。
+    public static PreflightOutcome RunForQuarantineRelease(GuardConfig config, JsonElement facts, bool includeProbe = true)
+        => RunCore(config, facts, includeProbe, true, quarantineRelease: true);
 
     // The completion flow keeps its durable marker set until these underlying checks pass.
     // Ordinary launch checks always use Run and enforce the marker.
@@ -48,7 +55,8 @@ public static class PreflightRunner
         => RunCore(config, facts, false, true, protectionRecovery: true);
 
     private static PreflightOutcome RunCore(GuardConfig config, JsonElement facts, bool includeProbe, bool completionGate,
-        bool accountRecovery = false, bool protectionRecovery = false, CheckResult? reusedPf20 = null, CheckResult? reusedPf24 = null)
+        bool accountRecovery = false, bool protectionRecovery = false, bool quarantineRelease = false,
+        CheckResult? reusedPf20 = null, CheckResult? reusedPf24 = null)
     {
         if (config.Clash.Mode == "builtin") GuardConfigStore.Refresh(config);
 
@@ -83,6 +91,7 @@ public static class PreflightRunner
                 IncludeProbe = includeProbe,
                 AccountRecovery = accountRecovery,
                 ProtectionRecovery = protectionRecovery,
+                QuarantineRelease = quarantineRelease,
                 ReusedPf20 = accountRecovery ? null : reusedPf20,
                 ReusedPf24 = reusedPf24
             };

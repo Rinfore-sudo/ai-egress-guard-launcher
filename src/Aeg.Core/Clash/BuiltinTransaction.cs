@@ -55,11 +55,12 @@ public sealed class BuiltinTransaction
         var copy = JsonSerializer.Deserialize<GuardConfig>(JsonSerializer.SerializeToUtf8Bytes(config, GuardConfig.JsonOptions), GuardConfig.JsonOptions)!;
         copy.Path = config.Path; return copy;
     }
-    public static ScriptState InspectConfig(GuardConfig config)
+    public static ScriptState InspectConfig(GuardConfig config) => InspectConfig(config, AuditLog.UserDataDir());
+    internal static ScriptState InspectConfig(GuardConfig config, string dataDir)
     {
         try
         {
-            var paths = BuiltinPaths.For(AuditLog.UserDataDir());
+            var paths = BuiltinPaths.For(dataDir);
             if (!File.Exists(paths.Config)) return ScriptState.Missing;
             return BuiltinConfig.Classify(File.ReadAllText(paths.Config), Clone(config), ClashSubscription.Parse(File.ReadAllText(paths.Subscription)));
         }
@@ -201,7 +202,11 @@ public sealed class BuiltinTransaction
                 return HostResult.Failure("dns-candidates-exhausted", restored.Detail);
             var code = restored.Ok ? "apply-rolled-back" : "rollback-failed";
             var extraReason = failureReason ?? (!restored.Ok && !string.IsNullOrWhiteSpace(restored.Detail) ? restored.Detail : null);
-            var detail = extraReason is null ? null : $"{HostResult.DescribeFailure(code)}（原因：{extraReason}）";
+            var detail = restored.Ok && restored.Code == "recovered-closed"
+                ? (extraReason is null
+                    ? $"{HostResult.DescribeFailure(code)}（回滚旧线路亦不可用，已切换受控闭门断网态：{restored.Detail}）"
+                    : $"{HostResult.DescribeFailure(code)}（原因：{extraReason}；回滚旧线路亦不可用，已切换受控闭门断网态：{restored.Detail}）")
+                : (extraReason is null ? null : $"{HostResult.DescribeFailure(code)}（原因：{extraReason}）");
             return HostResult.Failure(code, detail);
         }
     }
@@ -377,6 +382,8 @@ public sealed class BuiltinTransaction
     {
         if (!_files.Exists(Paths.Transaction)) return HostResult.Success("no-recovery");
         HostResult? startFailure = null;
+        var recoveredClosed = false;
+        string? closedEgressCode = null;
         try
         {
             var journal = JsonSerializer.Deserialize<Journal>(_files.Read(Paths.Transaction))!;
@@ -426,6 +433,8 @@ public sealed class BuiltinTransaction
                                 startFailure = retry;
                                 throw new IOException();
                             }
+                            recoveredClosed = true;
+                            closedEgressCode = started.Code;
                         }
                         else if (started.Code == "dns-candidates-exhausted"
                             && (_hasAlternateDns is not null ? _hasAlternateDns(restored) : _files is FinalizeFiles && BuiltinDns.HasAlternateCandidate(restored)))
@@ -456,7 +465,10 @@ public sealed class BuiltinTransaction
             CleanupBackups();
             Pending.Remove(Path.GetFullPath(config.Path));
             Refresh(config);
-            return HostResult.Success("recovered");
+            // 若因旧线路同样不可达/出口不符而退回受控闭门态，向调用方返回明确结果码以便同步隔离收口。
+            return recoveredClosed
+                ? HostResult.Success("recovered-closed", HostResult.DescribeFailure(closedEgressCode!))
+                : HostResult.Success("recovered");
         }
         catch
         {

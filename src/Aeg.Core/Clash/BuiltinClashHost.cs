@@ -25,6 +25,7 @@ public sealed class BuiltinClashHost(GuardConfig config) : IClashHost
     public HostResult FinalizeRuntime() => Run(HostCommand.Finalize);
     public HostResult ReleaseForRecovery() => Run(HostCommand.ReleaseForRecovery);
     public bool RuntimeHealthy() => CoreHost.Healthy(config, new CoreRuntime());
+    public bool RuntimeHealthy(bool quarantineRelease) => CoreHost.Healthy(config, new CoreRuntime(), quarantineRelease: quarantineRelease);
     public void SaveLastGood()
     {
         if (!CoreHost.HasLocalOwner(config)) throw new InvalidOperationException("先打开启动器");

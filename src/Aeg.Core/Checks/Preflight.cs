@@ -16,6 +16,7 @@ public sealed class PreflightContext
     public bool IncludeProbe { get; init; }
     internal bool AccountRecovery { get; init; }
     internal bool ProtectionRecovery { get; init; }
+    internal bool QuarantineRelease { get; init; }
     public string? MihomoVersion { get; init; }
     /// <summary>Raw egress IP PF-11 observed, if any. Set by the check; never logged unredacted.</summary>
     public string? ProbeObserved { get; set; }
@@ -214,7 +215,7 @@ public static class Preflight
         if (ctx.Config.Clash.Mode == "builtin")
         {
             var host = Clash.ClashHost.For(ctx.Config);
-            return EvaluateBuiltinConfig(host.Inspect(), host.RuntimeHealthy());
+            return EvaluateBuiltinConfig(host.Inspect(), host.RuntimeHealthy(ctx.QuarantineRelease));
         }
         var state = Clash.ClashHost.For(ctx.Config).Inspect().ConfigState;
         if (ctx.Mihomo is null) return EvaluateScript(state, null, null, false);

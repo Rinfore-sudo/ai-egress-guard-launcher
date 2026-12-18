@@ -1007,7 +1007,7 @@ internal static class Commands
                 else
                 {
                     using var verifiedFacts = Discovery.CollectFacts();
-                    var outcome = PreflightRunner.Run(cfg, verifiedFacts.RootElement, includeProbe: true);
+                    var outcome = PreflightRunner.Run(cfg, verifiedFacts.RootElement, includeProbe: true, quarantineRelease: true);
                     var valid = !outcome.BlocksLaunch;
                     if (valid)
                     {
