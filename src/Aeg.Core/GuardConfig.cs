@@ -497,6 +497,7 @@ public static class GuardConfigStore
             var disk = JsonSerializer.Deserialize<GuardConfig>(json, GuardConfig.JsonOptions);
             if (disk is null) return;
             disk.MigrateGeneralMode(json);
+            disk.Dns.MigrateBuiltinDefaults();
             if (!string.IsNullOrWhiteSpace(disk.Clash.ScriptFile))
                 config.Clash.ScriptFile = disk.Clash.ScriptFile;
             if (config.Clash.Mode == "builtin" && disk.Clash.Mode == "builtin")
@@ -505,6 +506,10 @@ public static class GuardConfigStore
                 config.BuiltinScopeAccepted = disk.BuiltinScopeAccepted;
                 config.SetupStage = disk.SetupStage;
                 config.Dns.MihomoDnsListen = disk.Dns.MihomoDnsListen;
+                config.Dns.ClaudeDomains = disk.Dns.ClaudeDomains;
+                config.Dns.AdditionalBlockedDomains = disk.Dns.AdditionalBlockedDomains;
+                config.Dns.BlockedCidrs = disk.Dns.BlockedCidrs;
+                config.Dns.AdditionalBlockedCidrs = disk.Dns.AdditionalBlockedCidrs;
             }
             config.Mihomo.PinnedEgress = disk.Mihomo.PinnedEgress;
             config.Mihomo.CandidateEgress = disk.Mihomo.CandidateEgress;

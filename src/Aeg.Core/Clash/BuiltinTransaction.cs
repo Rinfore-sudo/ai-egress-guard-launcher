@@ -79,6 +79,7 @@ public sealed class BuiltinTransaction
         if (subscription?.ExpectedVersion is { } expected && expected != version) return HostResult.Failure("version-changed");
         if (!overwrite && Inspect(config) is ScriptState.Foreign or ScriptState.HandEdited) return HostResult.Failure("confirm-overwrite");
         var candidate = Clone(config);
+        candidate.Dns.MigrateBuiltinDefaults();
         if (ownerPaths is not null) candidate.Mihomo.OwnerRejectPaths = ownerPaths.Count == 0 ? null : ownerPaths.ToList();
         if (tools is { } t) { candidate.Mihomo.ToolsPrograms = t.Programs; candidate.Mihomo.ToolsRestrict = t.Restrict; }
         if (hostRoutes is not null) candidate.Traffic.HostRoutes = hostRoutes.Select(r => new HostRouteRule { Host = r.Host, Action = r.Action, UpdatedAt = r.UpdatedAt }).ToList();
@@ -251,6 +252,7 @@ public sealed class BuiltinTransaction
         if (!_files.Exists(config.Path)) return;
         var disk = JsonSerializer.Deserialize<GuardConfig>(_files.Read(config.Path), GuardConfig.JsonOptions) ?? throw new IOException();
         if (disk.Clash.Mode != "builtin") throw new IOException();
+        disk.Dns.MigrateBuiltinDefaults();
         config.SchemaVersion = disk.SchemaVersion;
         config.Mihomo = disk.Mihomo;
         config.Clash = disk.Clash;
@@ -405,6 +407,7 @@ public sealed class BuiltinTransaction
             if (journal.Present[3])
             {
                 var restored = JsonSerializer.Deserialize<GuardConfig>(_files.Read(config.Path), GuardConfig.JsonOptions)!;
+                restored.Dns.MigrateBuiltinDefaults();
                 restored.Path = config.Path;
                 // 跨版本升级回滚时旧版已签名 config.yaml 处于 Stale，不能通过新版 Healthy 校验，
                 // 验证语法后保留已停机状态并交由后续 RecoverAndStart 重新生成新版配置。

@@ -435,7 +435,6 @@ internal static class Commands
         if (cfg.Clash.Mode == "builtin")
         {
             if (!cfg.BuiltinScopeAccepted) { Console.WriteLine("请先在启动器确认保护范围"); return 3; }
-            GuardConfigStore.SetCompletionFlags(cfg, protectionIncomplete: true);
             var endpoint = Aeg.Core.Probe.DnsEndpoint.Parse(cfg.Dns.MihomoDnsListen);
             var validation = BuiltinDns.ValidateBeforeNrpt(cfg, endpoint.Address);
             if (!validation.Ok) { Console.WriteLine("DNS 验证失败：" + validation.Code); return 3; }
@@ -466,6 +465,9 @@ internal static class Commands
             Console.WriteLine("配置里有不合适的项目，没有写入任何规则：" + string.Join("；", invalid));
             return 3;
         }
+
+        if (cfg.Clash.Mode == "builtin")
+            GuardConfigStore.SetCompletionFlags(cfg, protectionIncomplete: true);
 
         var result = FirewallPolicy.Apply(rules);
         Console.WriteLine(result.Detail);

@@ -255,7 +255,9 @@ internal sealed partial class GuardSession
                         startAttempt = HostResult.Failure("host-start", ex.Message);
                     }
                 }
-                else if (CoreHost.ReadIdentity(_config) is not { } liveId || BuiltinDns.HasExternalPort53Conflict(_config, liveId))
+                else if (CoreHost.ReadIdentity(_config) is not { } liveId
+                    || BuiltinDns.HasExternalPort53Conflict(_config, liveId)
+                    || BuiltinTransaction.InspectConfig(_config) == ScriptState.Stale)
                 {
                     SetBusyText("一键修复：正在启动自带内核…");
                     startAttempt = await Task.Run(() => CoreHost.EnsureStarted(_config));

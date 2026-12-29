@@ -286,5 +286,25 @@ internal static partial class Program
                 !string.IsNullOrWhiteSpace(infoVersion) && !infoVersion.Contains('+', StringComparison.Ordinal));
         }
         finally { try { if (Directory.Exists(w69Dir)) Directory.Delete(w69Dir, true); } catch { } }
+
+        // W72：模拟旧版 guard.config.json（仅含 160.79.104.0/23 与旧附加域名）经过 BuiltinTransaction.Apply 后，
+        // 内存 config、落盘 core/config.yaml 与 guard.config.json 均须同步补齐 clau.de 与 160.79.104.0/21。
+        var w72 = new TransactionFixture();
+        var w72Disk = JsonSerializer.Deserialize<GuardConfig>(w72.Files.Read(w72.Config.Path), GuardConfig.JsonOptions)!;
+        w72Disk.Dns.BlockedCidrs = ["160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48"];
+        w72Disk.Dns.AdditionalBlockedDomains = ["claudemcpcontent.com"];
+        w72.Files.Write(w72.Config.Path, JsonSerializer.SerializeToUtf8Bytes(w72Disk, GuardConfig.JsonOptions));
+        var w72Result = w72.Transaction().Apply(w72.Config, null, null, false);
+        var w72Yaml = Encoding.UTF8.GetString(w72.Files.Read(w72.Paths.Config));
+        var w72Saved = JsonSerializer.Deserialize<GuardConfig>(w72.Files.Read(w72.Config.Path), GuardConfig.JsonOptions)!;
+        Check("W72 BuiltinTransaction migrates legacy disk defaults into config, yaml and memory",
+            w72Result.Ok
+            && w72.Config.Dns.AdditionalBlockedDomains.Contains("clau.de")
+            && w72.Config.Dns.BlockedCidrs.Contains("160.79.104.0/21")
+            && !w72.Config.Dns.BlockedCidrs.Contains("160.79.104.0/23")
+            && w72Yaml.Contains("clau.de", StringComparison.Ordinal)
+            && w72Yaml.Contains("160.79.104.0/21", StringComparison.Ordinal)
+            && w72Saved.Dns.AdditionalBlockedDomains.Contains("clau.de")
+            && w72Saved.Dns.BlockedCidrs.Contains("160.79.104.0/21"));
     }
 }
