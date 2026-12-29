@@ -83,6 +83,11 @@ public sealed class BuiltinTransaction
         if (tools is { } t) { candidate.Mihomo.ToolsPrograms = t.Programs; candidate.Mihomo.ToolsRestrict = t.Restrict; }
         if (hostRoutes is not null) candidate.Traffic.HostRoutes = hostRoutes.Select(r => new HostRouteRule { Host = r.Host, Action = r.Action, UpdatedAt = r.UpdatedAt }).ToList();
         selection?.Apply(candidate);
+        // 旧版配置使用固定管道 aeg-mihomo 且无密钥，进入事务时自动升级为随机中性管道名与 256-bit Bearer 密钥。
+        if (string.IsNullOrWhiteSpace(candidate.Mihomo.ControllerPipe) || candidate.Mihomo.ControllerPipe == "aeg-mihomo")
+            candidate.Mihomo.ControllerPipe = GuardConfig.NewBuiltinPipeName();
+        if (string.IsNullOrEmpty(candidate.Mihomo.Secret))
+            candidate.Mihomo.Secret = GuardConfig.NewBuiltinSecret();
         var exe = _exe();
         if (_files is FinalizeFiles)
         {

@@ -1057,7 +1057,10 @@ rules:
             && !exCfg.Egress.ProbeEndpoints.Any(e => e.Contains("ping0", StringComparison.OrdinalIgnoreCase)));
 
         Check("NRPT namespaces come from the Claude domains (RT-11 and aeg protect agree)",
-            new DnsSection().NrptNamespaces().SequenceEqual(new[] { ".anthropic.com", ".claude.ai", ".claude.com", ".claudeusercontent.com", ".http-intake.logs.us5.datadoghq.com", ".browser-intake-us5-datadoghq.com", ".claudemcpcontent.com" }));
+            new DnsSection().NrptNamespaces().SequenceEqual(new DnsSection().BlockedDomains().Select(d => "." + d))
+            && new DnsSection().NrptNamespaces().Contains(".clau.de")
+            && new DnsSection().NrptNamespaces().Contains(".claudemcpcontent.com")
+            && !new DnsSection().NrptNamespaces().Contains(".withpersona.com"));
 
         // --- status export: shareable text ------------------------------------------
         // W43 D7: every address except loopback is masked whole, like the help text.

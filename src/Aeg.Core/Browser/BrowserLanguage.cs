@@ -36,6 +36,33 @@ public static class BrowserLanguage
         };
     }
 
+    /// <summary>根据出口 IANA 时区计算主区域标签（供 Firefox Intl 与 Desktop --lang 对齐）。</summary>
+    public static string PrimaryLocaleFor(string? exitIanaTimeZone)
+    {
+        var zone = exitIanaTimeZone?.Trim() ?? "";
+        if (zone.Length == 0) return "zh-CN";
+        return zone switch
+        {
+            "Asia/Taipei" => "zh-TW",
+            "Asia/Hong_Kong" or "Asia/Macau" => "zh-HK",
+            "Asia/Shanghai" or "Asia/Chongqing" or "Asia/Harbin" or "Asia/Urumqi" or "Asia/Kashgar" => "zh-CN",
+            "Europe/London" => "en-GB",
+            _ => "en-US"
+        };
+    }
+
+    /// <summary>从 Accept-Language 首段提取安全的主语言标签；含非法字符时回退 en-US 以防 pref 注入。</summary>
+    public static string InferPrimaryLocale(string? acceptLanguages)
+    {
+        var first = (acceptLanguages ?? "").Split(',', 2, StringSplitOptions.TrimEntries)[0];
+        if (first.Length is < 2 or > 24) return "en-US";
+        foreach (var ch in first)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch != '-') return "en-US";
+        }
+        return first;
+    }
+
     /// <summary>Replaces (or adds) the managed block in user.js, leaving anything else in the file alone.</summary>
     public static string Merge(string? existing, string acceptLanguages)
     {
@@ -47,9 +74,16 @@ public static class BrowserLanguage
             text = end < 0 ? text[..start] : text.Remove(start, end + EndMarker.Length - start);
         }
         text = text.TrimEnd('\r', '\n');
+        var sanitized = acceptLanguages.Replace("\\", "").Replace("\"", "");
+        var primaryLocale = InferPrimaryLocale(acceptLanguages);
+        var useUsEnglish = primaryLocale.StartsWith("en-", StringComparison.OrdinalIgnoreCase);
         var block = new StringBuilder()
             .AppendLine(BeginMarker)
-            .AppendLine("user_pref(\"intl.accept_languages\", \"" + acceptLanguages.Replace("\\", "").Replace("\"", "") + "\");")
+            .AppendLine("user_pref(\"intl.accept_languages\", \"" + sanitized + "\");")
+            // 禁止读取宿主机 Windows zh-CN 区域格式，并对齐 Intl 默认语言与 JS 英文区域偏好。
+            .AppendLine("user_pref(\"intl.regional_prefs.use_os_locales\", false);")
+            .AppendLine("user_pref(\"intl.locale.requested\", \"" + primaryLocale + "\");")
+            .AppendLine("user_pref(\"javascript.use_us_english_locale\", " + (useUsEnglish ? "true" : "false") + ");")
             .AppendLine(EndMarker).ToString();
         return (text.Length == 0 ? "" : text + Environment.NewLine) + block;
     }

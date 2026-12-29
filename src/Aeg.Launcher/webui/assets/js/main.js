@@ -125,6 +125,7 @@
   var codeSessions;
   var codeConfig;
   var codeEnvironment;
+  var hostHygiene;
   var state = {
     view: null,
     page: 'home',
@@ -1031,6 +1032,7 @@
     }
     if (codeConfig) codeConfig.setActive(next === 'settings');
     if (codeEnvironment) codeEnvironment.setActive(next === 'settings');
+    if (hostHygiene) hostHygiene.setActive(next === 'settings');
     el.aboutView.hidden = next !== 'about';
 
     el.navHome.classList.toggle('on', next === 'home');
@@ -5777,6 +5779,7 @@
     codeSessions = window.AegCodeSessions(byId('code-sessions'), send);
     codeConfig = window.AegCodeConfig(byId('code-config'), send);
     codeEnvironment = window.AegCodeEnvironment(byId('code-environment'), send);
+    hostHygiene = window.AegHostHygiene(byId('host-hygiene'), send);
     buildMenu();
     bindEvents();
     syncPageFromHash();
@@ -5803,6 +5806,9 @@
     },
     receiveCodeEnvironmentMessage: function (message) {
       if (codeEnvironment) codeEnvironment.receive(message);
+    },
+    receiveHostHygieneMessage: function (message) {
+      if (hostHygiene) hostHygiene.receive(message);
     },
     syncSharedBanners: syncSharedBanners,
     confirm: showBackendConfirm,

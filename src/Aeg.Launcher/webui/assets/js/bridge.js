@@ -36,12 +36,17 @@
     return typeof id === 'string' && id.indexOf('code-env-') === 0;
   }
 
+  function isHostHygieneRequestId(id) {
+    return typeof id === 'string' && id.indexOf('hygiene-') === 0;
+  }
+
   function send(kind, args) {
     var localCode = kind === 'getCodeSessions' || kind === 'getCodeTranscript' || kind === 'launchCodeProject';
     var localConfig = kind === 'getCodeConfig' || kind === 'saveCodePreset'
       || kind === 'applyCodePreset' || kind === 'restoreCodePreset' || kind === 'setCodeConfigItem';
     var localEnvironment = kind === 'getCodeEnvironment' || kind === 'clearCodeEnvironment' || kind === 'restoreCodeEnvironment';
-    var prefix = localCode ? 'code-' : localConfig ? 'config-' : localEnvironment ? 'code-env-' : '';
+    var localHygiene = kind === 'getHostHygiene' || kind === 'clearHostProxyRemnant' || kind === 'restoreHostProxyRemnant';
+    var prefix = localCode ? 'code-' : localConfig ? 'config-' : localEnvironment ? 'code-env-' : localHygiene ? 'hygiene-' : '';
     if (prefix && !webview) return;
     var message = {
       protocol: PROTOCOL,
@@ -116,6 +121,14 @@
       return;
     }
 
+    if (message.type === 'hostHygiene'
+        || (message.type === 'reply' && message.reply && isHostHygieneRequestId(message.reply.requestId))) {
+      if (window.AegMain && typeof window.AegMain.receiveHostHygieneMessage === 'function') {
+        window.AegMain.receiveHostHygieneMessage(message);
+      }
+      return;
+    }
+
     // 会话回执单独路由，离开面板后也不交给旧的账号/线路回执处理器。
     if (message.type === 'codeSessions' || message.type === 'codeTranscript'
         || (message.type === 'reply' && message.reply && isCodeRequestId(message.reply.requestId))) {
@@ -163,7 +176,7 @@
     send: send,
     start: start,
     receive: dispatch,
-    isLocalPanelRequestId: function (id) { return isCodeRequestId(id) || isCodeConfigRequestId(id); },
+    isLocalPanelRequestId: function (id) { return isCodeRequestId(id) || isCodeConfigRequestId(id) || isCodeEnvironmentRequestId(id) || isHostHygieneRequestId(id); },
     isWebView: function () {
       return !!webview;
     }

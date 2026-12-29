@@ -15,7 +15,17 @@ public sealed record CodeEnvironmentResult(bool Ok, string Message);
 /// <summary>检查固定名单内的持久环境变量；清理和恢复只影响当前 Windows 用户。</summary>
 public sealed class CodeEnvironmentInspector
 {
-    private static readonly string[] Names = ["ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"];
+    private static readonly string[] MirrorNames =
+    [
+        "NPM_CONFIG_REGISTRY", "YARN_REGISTRY", "PNPM_REGISTRY", "PIP_INDEX_URL", "UV_INDEX_URL", "GOPROXY",
+        "RUSTUP_DIST_SERVER", "RUSTUP_UPDATE_ROOT", "ELECTRON_MIRROR"
+    ];
+    private static readonly string[] Names =
+    [
+        "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+        "NPM_CONFIG_REGISTRY", "YARN_REGISTRY", "PNPM_REGISTRY", "PIP_INDEX_URL", "UV_INDEX_URL", "GOPROXY",
+        "RUSTUP_DIST_SERVER", "RUSTUP_UPDATE_ROOT", "ELECTRON_MIRROR"
+    ];
     private static readonly object Gate = new();
     private const string UserKey = "Environment", MachineKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
     private const string Stale = "变量或备份已发生变化，请重新扫描确认。";
@@ -155,6 +165,8 @@ public sealed class CodeEnvironmentInspector
         if (string.IsNullOrWhiteSpace(value)) return null;
         if (value.Length > MaxValue) return "变量内容过长，仅供查看。";
         if (name == "ANTHROPIC_API_KEY") return "检测到 API Key 设置，可能改变认证方式，不代表代理或出口冲突。";
+        if (MirrorNames.Contains(name, StringComparer.Ordinal))
+            return "检测到自定义包管理器或运行时镜像源设置（可能暴露中国大陆开发环境特征；从 Aegis 启动的 Claude 会话已自动在该子窗口内临时忽略它，也可在此备份清理用户级变量）。";
         if (name == "NO_PROXY")
             return value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .All(part => part.Equals("localhost", StringComparison.OrdinalIgnoreCase) || part is "127.0.0.1" or "::1" or "[::1]")

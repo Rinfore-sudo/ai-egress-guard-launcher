@@ -248,6 +248,27 @@ internal sealed partial class GuardSession : IDisposable
             try { await Task.Run(StartBuiltinHost); }
             catch { Log("自带内核未能启动，请检查内核文件和配置后重试"); }
         }
+        // 旧版 1.1.12 升级至 1.1.13 时无感切换为中性内核名、随机控制器管道与 Bearer 鉴权密钥。
+        if (!_layoutOnly && _config.Clash.Mode == "builtin" && _builtinHost is not null
+            && BuiltinSetup.CanLaunch(_config) && !Aeg.Core.Accounts.AccountTransaction.BlocksRelease(out _)
+            && (_config.Mihomo.ControllerPipe == "aeg-mihomo" || string.IsNullOrEmpty(_config.Mihomo.Secret)))
+        {
+            try
+            {
+                var migrated = await Task.Run(() => new BuiltinTransaction().Apply(_config, null, null, overwriteTampered: true));
+                if (migrated.Ok)
+                {
+                    try
+                    {
+                        var legacy = BuiltinPaths.For(AuditLog.UserDataDir()).LegacyExe;
+                        if (File.Exists(legacy)) File.Delete(legacy);
+                    }
+                    catch { }
+                    Log("已自动升级自带内核控制器为随机管道与密钥鉴权。");
+                }
+            }
+            catch { /* 当前节点不可达等情况保持原状安全运行，后续修复/换线时自动完成升级。 */ }
+        }
         await Task.Run(_controller.StartTrafficWatch);
         if (!_layoutOnly && _currentWatchdogLease is null) StartWatchdogLease();
         StartStrayDesktopWatch();

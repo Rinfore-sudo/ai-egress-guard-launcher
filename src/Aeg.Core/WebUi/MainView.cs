@@ -307,7 +307,7 @@ public static class MainViewBuilder
         var issues = issuesList.ToArray();
         return new(state, title, s.ProtectionRemoved ? s.RemovedText : switching ? "切换完成前 Claude 不会联网" : state == "checking" ? "正在检查电脑和线路，通常需要 20 秒左右" : state == "protected" ? "Claude 只能经固定线路上网；其他程序照常上网" : state == "isolated" ? (accountIsolation ? "Claude 已被断网：账号恢复还没有完成。请按账号区域的提示重试恢复。" : IsolationText.Banner(s.IsolationReason, issues.Length > 0, s.CanRepair)) :"请处理下方问题，再重新检查", version, s.Exit,
             [new("ti-map-pin", state == "checking" ? "检查中" : s.Exit.Region ?? "地区待确认", "neutral"), new("ti-world-off", state == "checking" ? "检查中" : dns ? "域名保护已开" : dnsUnconfirmed ? "域名保护待确认" : "域名保护未开", state == "checking" || dnsUnconfirmed ? "neutral" : dns ? "ok" : "warn")],
-            [Entry("web", "打开 Claude 网页", "专用浏览器", s.BrowserInstalled), Entry("desktop", "Claude Desktop", "桌面应用", s.DesktopInstalled), Entry("code", "Claude Code", "命令行工具", s.CodeInstalled)],
+            [Entry("web", "打开 Claude 网页", "专用浏览器 · 沙箱最高隔离（推荐）", s.BrowserInstalled), Entry("desktop", "Claude Desktop", "桌面应用 · 原生权限（暴露本机环境）", s.DesktopInstalled), Entry("code", "Claude Code", "命令行工具 · 无 Umber Finch（子会话已净化）", s.CodeInstalled)],
             issues, s.CanRepair, new(s.ToolsOptions, s.ToolsSelected, "开发工具走这条线路；Claude 不能用它", (s.ToolsPrograms ?? []).Select(p => new MainToolProgram(p.Path, p.Name, File.Exists(p.Path))).ToArray(), s.ToolsRestrictSupported && s.ToolsRestrict && (s.ToolsPrograms?.Count > 0), s.ToolsRestrictSupported && s.ToolsPrograms?.Count > 0, 20,
                 RestrictNeedsBuiltin: !s.ToolsRestrictSupported, Port: s.ToolsPort),
             new(s.MonitorEnabled, s.MonitorEnabled ? "持续检查已开" : "持续检查未开"), s.Busy, s.Log.TakeLast(100).ToArray(), s.TimeZone,

@@ -57,7 +57,8 @@ public static class Bootstrap
     {
         var config = new GuardConfig { SetupStage = "bootstrap", Path = configPath, BrowserPrivateMode = false };
         config.Clash.Mode = "builtin";
-        config.Mihomo.ControllerPipe = "aeg-mihomo";
+        config.Mihomo.ControllerPipe = GuardConfig.NewBuiltinPipeName();
+        config.Mihomo.Secret = GuardConfig.NewBuiltinSecret();
         config.Mihomo.RuntimeConfigPath = BuiltinPaths.For(AuditLog.UserDataDir()).Config;
         config.Mihomo.ProtectedGroup = ClashProvisioner.ProtectedGroupName;
         config.Mihomo.PinnedEgress = Placeholder;

@@ -85,6 +85,7 @@ public sealed class GuardConfig
         var cfg = JsonSerializer.Deserialize<GuardConfig>(json, JsonOptions)
                   ?? throw new InvalidDataException("config is empty");
         cfg.MigrateGeneralMode(json);
+        cfg.Dns.MigrateBuiltinDefaults();
         cfg.Path = path;
         cfg.Egress.MigrateLegacyExpected(cfg.Mihomo.PinnedEgress);
         cfg.Validate();
@@ -109,6 +110,24 @@ public sealed class GuardConfig
             Mihomo.GeneralMode = string.IsNullOrWhiteSpace(Mihomo.GeneralNode) ? "direct" : "node";
     }
 
+    /// <summary>为自带内核生成不含 mihomo 关键字的随机控制器命名管道名。</summary>
+    public static string NewBuiltinPipeName()
+        => "aeg-ctl-" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    /// <summary>为自带内核生成 256-bit 随机控制器鉴权密钥。</summary>
+    public static string NewBuiltinSecret()
+        => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    /// <summary>兼容旧版固定管道名 aeg-mihomo 与新版随机管道名 aeg-ctl-&lt;hex&gt;。</summary>
+    public static bool IsValidBuiltinPipeName(string? name)
+        => name == "aeg-mihomo"
+           || (name is { Length: >= 16 and <= 48 }
+               && System.Text.RegularExpressions.Regex.IsMatch(name, @"\Aaeg-ctl-[0-9a-f]{8,40}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+
+    /// <summary>兼容旧版空密钥与新版十六进制随机 Bearer 密钥。</summary>
+    public static bool IsValidBuiltinSecret(string? secret)
+        => secret is null || (secret.Length is >= 32 and <= 128 && secret.All(Uri.IsHexDigit));
+
     public void Validate()
     {
         var errors = new List<string>();
@@ -118,9 +137,9 @@ public sealed class GuardConfig
         {
             try { Probe.DnsEndpoint.Parse(Dns.MihomoDnsListen); }
             catch { errors.Add("builtin DNS must use a loopback address on port 53"); }
-            if (Mihomo.ControllerPipe != "aeg-mihomo" || !string.IsNullOrEmpty(Mihomo.ControllerUrl)
-                || Mihomo.Secret is not null || Mihomo.SecretFile is not null || Mihomo.SecretEnvVar is not null)
-                errors.Add("builtin requires the fixed controller pipe without credentials or TCP controller");
+            if (!IsValidBuiltinPipeName(Mihomo.ControllerPipe) || !string.IsNullOrEmpty(Mihomo.ControllerUrl)
+                || !IsValidBuiltinSecret(Mihomo.Secret) || Mihomo.SecretFile is not null || Mihomo.SecretEnvVar is not null)
+                errors.Add("builtin requires a managed controller pipe without TCP controller or external secret file");
             if (Mihomo.ProtectedGroup != "AEG-PROTECTED" || Mihomo.ProtectedListener.Name != "aeg-protected-in"
                 || Mihomo.ProbeListener.Name != "aeg-probe-in" || Mihomo.ToolsListener.Name != "aeg-tools-in"
                 || Mihomo.ProtectedListener.Port != 7901 || Mihomo.ProbeListener.Port != 7902 || Mihomo.ToolsListener.Port != 7903
@@ -670,18 +689,57 @@ public sealed class DnsSection
         "anthropic.com", "claude.ai", "claude.com", "claudeusercontent.com"
     };
 
-    public List<string> AdditionalBlockedDomains { get; set; } = new()
+    /// <summary>经 DNS/官方托管核实的 Anthropic 独占附加域名与短链默认清单（不含第三方公共 SaaS）。</summary>
+    public static readonly string[] DefaultAdditionalBlockedDomains =
     {
-        "http-intake.logs.us5.datadoghq.com", "browser-intake-us5-datadoghq.com", "claudemcpcontent.com"
+        "http-intake.logs.us5.datadoghq.com",
+        "browser-intake-us5-datadoghq.com",
+        "claudemcpcontent.com",
+        "clau.de",
+        "claude.app",
+        "claude.new",
+        "claude.dev",
+        "claude.site",
+        "claudeacademy.com",
+        "antspace.dev",
+        "claudepages.dev",
+        "claudestudio.com",
+        "servd-anthropic-website.b-cdn.net",
+        "anthropic-com.ghost.io"
     };
 
-    /// <summary>Anthropic 官方入站 IP 段，用于在受管普通入口与 7903 上补充 IP 级 REJECT 兜底（V3-C3 / W52 补齐 153.61.224.0/22）。</summary>
-    public List<string> BlockedCidrs { get; set; } = new()
+    public List<string> AdditionalBlockedDomains { get; set; } = new(DefaultAdditionalBlockedDomains);
+
+    /// <summary>经 ARIN RDAP（AP-2440）与 BGP AS399358 核实的 Anthropic 官方独占网段（不含 34.8.0.0/16 等共享云段）。</summary>
+    public static readonly string[] DefaultBlockedCidrs =
     {
-        "160.79.104.0/23",
+        "160.79.104.0/21",
+        "153.61.208.0/20",
         "153.61.224.0/22",
-        "2607:6bc0::/48"
+        "2607:6bc0::/48",
+        "2607:6bc0:11::/48"
     };
+
+    /// <summary>Anthropic 官方入站 IP 段，用于在受管普通入口与 7903 上补充 IP 级 REJECT 兜底（W71 扩充为完整独占网段）。</summary>
+    public List<string> BlockedCidrs { get; set; } = new(DefaultBlockedCidrs);
+
+    /// <summary>加载旧配置时，将非空默认清单平滑升级至最新官方独占网段与短链域名，保留用户自定义新增项。</summary>
+    public void MigrateBuiltinDefaults()
+    {
+        if (BlockedCidrs.Count > 0)
+        {
+            BlockedCidrs.RemoveAll(c => string.Equals(c.Trim(), "160.79.104.0/23", StringComparison.OrdinalIgnoreCase));
+            foreach (var cidr in DefaultBlockedCidrs)
+                if (!BlockedCidrs.Any(existing => string.Equals(existing.Trim(), cidr, StringComparison.OrdinalIgnoreCase)))
+                    BlockedCidrs.Add(cidr);
+        }
+        if (AdditionalBlockedDomains.Count > 0)
+        {
+            foreach (var domain in DefaultAdditionalBlockedDomains)
+                if (!AdditionalBlockedDomains.Any(existing => string.Equals(existing.Trim().Trim('.'), domain, StringComparison.OrdinalIgnoreCase)))
+                    AdditionalBlockedDomains.Add(domain);
+        }
+    }
 
     public List<string> AdditionalBlockedCidrs { get; set; } = new();
 

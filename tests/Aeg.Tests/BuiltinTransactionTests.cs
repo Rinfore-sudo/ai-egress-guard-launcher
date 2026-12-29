@@ -242,7 +242,7 @@ internal static partial class Program
             CoreHost.WriteQuarantined(w69Dir, true);
 
             var dnsEp = DnsEndpoint.Parse(w69Cfg.Dns.MihomoDnsListen);
-            var w69Id = new CoreIdentity(4242, 638000000000000000L, w69Paths.Exe, new string('0', 64), "aeg-mihomo");
+            var w69Id = new CoreIdentity(4242, 638000000000000000L, w69Paths.Exe, new string('0', 64), w69Cfg.Mihomo.ControllerPipe!);
             var w69Listeners = new OwnedEndpoint[]
             {
                 new(dnsEp.AddressFamily, ProtocolType.Tcp, dnsEp, w69Id.Pid, w69Id.StartTimeUtcTicks, w69Id.ExePath),

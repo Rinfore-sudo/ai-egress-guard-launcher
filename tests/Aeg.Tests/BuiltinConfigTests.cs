@@ -54,8 +54,8 @@ internal static partial class Program
         Check("B2 no general port group or imported rules", groups.Count == 4 && !groups.ContainsKey(ClashProvisioner.GeneralGroupName)
             && new[] { "port", "socks-port", "mixed-port", "redir-port", "tproxy-port" }.All(k => Value(root[k]) == "0")
             && Value(((YamlMappingNode)root["tun"])["enable"]) == "false" && !root.Children.ContainsKey("proxy-providers") && !root.Children.ContainsKey("rule-providers"));
-        Check("B2 only fixed pipe no credential", Value(root["external-controller-pipe"]) == @"\\.\pipe\aeg-mihomo"
-            && !root.Children.ContainsKey("external-controller") && !root.Children.ContainsKey("secret") && Value(root["find-process-mode"]) == "always");
+        Check("B2 only managed pipe and optional secret", Value(root["external-controller-pipe"]) == @"\\.\pipe\" + c.Mihomo.ControllerPipe
+            && !root.Children.ContainsKey("external-controller") && (c.Mihomo.Secret is null ? !root.Children.ContainsKey("secret") : Value(root["secret"]) == c.Mihomo.Secret) && Value(root["find-process-mode"]) == "always");
         var dns = (YamlMappingNode)root["dns"];
         Check("B2 managed DNS preserved", Value(dns["listen"]) == c.Dns.MihomoDnsListen && Value(dns["enable"]) == "true"
             && Value(dns["respect-rules"]) == "false" && Values(dns["proxy-server-nameserver"]).SequenceEqual(c.Dns.EncryptedNameservers)
@@ -120,12 +120,23 @@ internal static partial class Program
                 && !startupFailure.ToString().Contains("private-path-canary"));
             Check("B2 startup failure removes credential directory", !Directory.EnumerateDirectories(Path.Combine(scratch, "assess")).Any());
             var paths = BuiltinPaths.For(scratch); Directory.CreateDirectory(Path.GetDirectoryName(paths.Subscription)!);
-            Check("B2 owned path layout", paths.Exe.EndsWith(Path.Combine("core", "aeg-mihomo.exe")) && paths.Config.EndsWith("config.yaml")
+            Check("B2 owned path layout", paths.Exe.EndsWith(Path.Combine("core", BuiltinPaths.CoreExeName)) && paths.LegacyExe.EndsWith(Path.Combine("core", BuiltinPaths.LegacyCoreExeName)) && paths.Config.EndsWith("config.yaml")
                 && paths.EncryptedSubscription.EndsWith("subscription.dat") && paths.LastGood.EndsWith("last-good.yaml") && paths.State.EndsWith("state.json") && paths.Transaction.EndsWith("transaction.json"));
             File.WriteAllText(paths.Subscription, nodes.ToYaml());
             config.Mihomo.ControllerPipe = "unavailable-main";
             Check("B2 source no main controller", NodeAssessment.CreateAssessmentSource(config, scratch).Names.SequenceEqual(nodes.Names));
-            config.Mihomo.ControllerPipe = "aeg-mihomo";
+            // W70：验证新建草稿自动使用随机中性管道与 256-bit 密钥，不再暴露 mihomo 关键字。
+            var hardenedDraft = Bootstrap.CreateBuiltinDraft(Path.Combine(scratch, "hardened.json"));
+            Check("W70 builtin draft generates random pipe and bearer secret",
+                hardenedDraft.Mihomo.ControllerPipe is { } hp && hp.StartsWith("aeg-ctl-", StringComparison.Ordinal)
+                && !hp.Contains("mihomo", StringComparison.OrdinalIgnoreCase)
+                && hardenedDraft.Mihomo.Secret is { Length: 64 } hs && hs.All(Uri.IsHexDigit));
+            var hardenedYaml = ReadYaml(BuiltinConfig.Build(hardenedDraft, nodes));
+            Check("W70 builtin yaml emits random pipe and secret",
+                Value(hardenedYaml["external-controller-pipe"]) == @"\\.\pipe\" + hardenedDraft.Mihomo.ControllerPipe
+                && Value(hardenedYaml["secret"]) == hardenedDraft.Mihomo.Secret);
+            config.Mihomo.ControllerPipe = hardenedDraft.Mihomo.ControllerPipe;
+            config.Mihomo.Secret = hardenedDraft.Mihomo.Secret;
             var source = @"C:\Program Files\Clash Verge\verge-mihomo.exe";
             var exe = Path.Combine(scratch, "fixture-core.exe"); File.Copy(source, exe);
             var candidate = Path.Combine(scratch, "candidate.yaml");

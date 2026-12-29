@@ -100,6 +100,28 @@ public static class HostRoutePolicy
         return set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    /// <summary>验证、KYC 核验、反欺诈、客服或核心特性风控域名：仅允许保持在 7901 保护出口，禁止手动改为拒绝，绝不加入全局 NRPT/拒绝清单。</summary>
+    public static readonly string[] ProtectedAuxiliaryDomains =
+    [
+        "challenges.cloudflare.com",
+        "hcaptcha.com",
+        "withpersona.com",
+        "yoti.com",
+        "siftscience.com",
+        "statsigapi.net",
+        "statsig.com",
+        "featuregates.org",
+        "stripe.com",
+        "stripe.network",
+        "intercom.io",
+        "intercomcdn.com",
+        "intercomassets.com",
+        "intercom-messenger.com"
+    ];
+
+    public static bool IsProtectedAuxiliaryHost(string host)
+        => NormalizeHost(host, out var h) && TrafficWatch.MatchesDomain(h, ProtectedAuxiliaryDomains);
+
     public static bool IsKnownBlockedHost(string host, GuardConfig config)
         => NormalizeHost(host, out var h) && TrafficWatch.MatchesDomain(h, config.Dns.BlockedDomains());
 
@@ -121,6 +143,11 @@ public static class HostRoutePolicy
         if (IsProbeHost(normalizedHost, config))
         {
             reason = "出口探测目标主机，固定走 Claude 保护出口";
+            return false;
+        }
+        if (IsProtectedAuxiliaryHost(normalizedHost))
+        {
+            reason = "验证、支付或核心特性风控域名，拒绝会导致过盾失败或风控异常，固定走 Claude 保护出口";
             return false;
         }
         reason = "";
@@ -168,7 +195,7 @@ public static class HostRoutePolicy
         rawRule = FindRawRule(config, host);
         var rawAction = rawRule is null ? ActionClaude : NormalizeAction(rawRule.Action);
         if (rawAction == ActionTools && !ToolsRoutingEnabled) rawAction = ActionClaude;
-        if (IsKnownBlockedHost(host, config) || IsProbeHost(host, config))
+        if (IsKnownBlockedHost(host, config) || IsProbeHost(host, config) || IsProtectedAuxiliaryHost(host))
         {
             overriddenByKnownList = rawAction != ActionClaude;
             return ActionClaude;

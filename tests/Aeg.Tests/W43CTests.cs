@@ -372,11 +372,11 @@ internal static partial class Program
         var f = new TransactionFixture(); Journal(f);
         var events = new List<string>(); var starts = 0;
         var result = Recovering(f, events, _ => true, _ => { starts++; events.Add("start"); return HostResult.Failure("stop-here"); }).Recover(f.Config);
-        Check("w43c restored core hashed before -t", events.Take(3).SequenceEqual(new[] { "hash:aeg-mihomo.exe", "validate:aeg-mihomo.exe", "release:aeg-mihomo.exe" })
-            && events.IndexOf("start") > events.IndexOf("release:aeg-mihomo.exe") && !result.Ok);
+        Check("w43c restored core hashed before -t", events.Take(3).SequenceEqual(new[] { "hash:aeg-netcore.exe", "validate:aeg-netcore.exe", "release:aeg-netcore.exe" })
+            && events.IndexOf("start") > events.IndexOf("release:aeg-netcore.exe") && !result.Ok);
 
         f = new TransactionFixture(); Journal(f); events = new(); starts = 0;
-        result = Recovering(f, events, path => !path.EndsWith("aeg-mihomo.exe"), _ => { starts++; return HostResult.Success(); }).Recover(f.Config);
+        result = Recovering(f, events, path => !path.EndsWith("aeg-netcore.exe"), _ => { starts++; return HostResult.Success(); }).Recover(f.Config);
         Check("w43c unverified restored core never runs", !result.Ok && !events.Any(e => e.StartsWith("validate:")) && starts == 0 && f.Config.ProtectionIncomplete);
 
         // A stale (older version) config with an older core: syntax-check with the bundled core instead.
@@ -384,9 +384,9 @@ internal static partial class Program
         var old = Bootstrap.CreateBuiltinDraft(f.Config.Path); old.Mihomo.PinnedEgress = "fixture"; old.Dns.AdditionalBlockedDomains.Add("w43c-stale.invalid");
         f.Files.Write(f.Paths.Config, Encoding.UTF8.GetBytes(BuiltinConfig.Build(old, ClashSubscription.Parse(Encoding.UTF8.GetString(f.Files.Read(f.Paths.Subscription))))));
         Journal(f); events = new(); starts = 0;
-        result = Recovering(f, events, path => !path.EndsWith("aeg-mihomo.exe"), _ => { starts++; return HostResult.Success(); }).Recover(f.Config);
+        result = Recovering(f, events, path => !path.EndsWith("aeg-netcore.exe"), _ => { starts++; return HostResult.Success(); }).Recover(f.Config);
         Check("w43c stale recovery validates with bundled core", result.Ok && starts == 0
-            && events.SequenceEqual(new[] { "hash:aeg-mihomo.exe", "hash:trusted.exe", "validate:trusted.exe", "release:trusted.exe" }));
+            && events.SequenceEqual(new[] { "hash:aeg-netcore.exe", "hash:trusted.exe", "validate:trusted.exe", "release:trusted.exe" }));
 
         // The real hold: a hash match returns a handle that blocks writers but lets the core run -t.
         if (!File.Exists(W43LocalCore)) { Console.WriteLine("  skip  w43c core hold (no local core)"); return; }
@@ -394,7 +394,7 @@ internal static partial class Program
         Directory.CreateDirectory(scratch);
         try
         {
-            var exe = Path.Combine(scratch, "aeg-mihomo.exe"); File.Copy(W43LocalCore, exe);
+            var exe = Path.Combine(scratch, "aeg-netcore.exe"); File.Copy(W43LocalCore, exe);
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(exe)));
             Check("w43c hold refuses wrong hash", BuiltinTransaction.HoldVerifiedCore(exe, new string('0', 64)) is null);
             using (var held = BuiltinTransaction.HoldVerifiedCore(exe, hash))

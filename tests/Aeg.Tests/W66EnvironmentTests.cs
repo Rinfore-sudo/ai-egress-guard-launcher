@@ -80,6 +80,69 @@ internal static partial class Program
             Check("W66 environment cleanup verifies backup, rejects stale writes, and restores raw type",
                 staleType && staleAfterBackup && cleared && offersRestore && refusesOverwrite && restoresExact && writes == 2
                 && fixture[(proxy, true)].Value == "http://proxy.example.invalid:7901");
+
+            // W70：镜像源变量检出且不回显原值；子会话环境自动剥离镜像变量并支持 Desktop --lang 对齐。
+            const string mirrorSecret = "https://mirror.example.invalid/simple";
+            fixture[("PIP_INDEX_URL", false)] = new(RegistryValueKind.String, mirrorSecret);
+            fixture[("NPM_CONFIG_REGISTRY", false)] = new(RegistryValueKind.String, "https://npm.example.invalid/");
+            var mirrorView = service.Read(7901);
+            var mirrorJson = JsonSerializer.Serialize(mirrorView);
+            Check("W70 code environment detects mirror vars without leaking values",
+                mirrorView.Items.Any(r => r.Name == "PIP_INDEX_URL" && r.CanClear)
+                && mirrorView.Items.Any(r => r.Name == "NPM_CONFIG_REGISTRY" && r.CanClear)
+                && !mirrorJson.Contains(mirrorSecret, StringComparison.Ordinal)
+                && !mirrorJson.Contains("npm.example.invalid", StringComparison.Ordinal));
+            var cleanedEnv = AppLauncher.BuildClaudeEnvironment(new Dictionary<string, string>
+            {
+                ["NPM_CONFIG_REGISTRY"] = "https://npm.example.invalid/",
+                ["PIP_INDEX_URL"] = mirrorSecret,
+                ["GOPROXY"] = "https://goproxy.example.invalid"
+            }, 7901, new Aeg.Core.CodePrivacyEnv());
+            var consoleInfo = AppLauncher.BuildCodeConsoleStartInfo(Config(pipe: "pipe", port: 7901), AppLauncher.NativeCodePath(@"C:\Users\Example"), null, null);
+            Check("W70 launcher strips mirror env vars and passes desktop lang",
+                !cleanedEnv.ContainsKey("NPM_CONFIG_REGISTRY") && !cleanedEnv.ContainsKey("PIP_INDEX_URL") && !cleanedEnv.ContainsKey("GOPROXY")
+                && consoleInfo.Arguments.Contains("set \"PIP_INDEX_URL=\"", StringComparison.Ordinal)
+                && AppLauncher.DesktopProxyArguments(7901, "en-US").Contains("--lang=en-US", StringComparison.Ordinal));
+
+            // W70：宿主机防关联体检（注入假数据，不改动真实注册表）与代理残留加密备份/清理/恢复。
+            var hygieneState = new Aeg.Core.Checks.HostHygieneInspector.ProxyRegistrySnapshot(false, "127.0.0.1:7897", "<local>", null, false);
+            var hygieneBackup = Path.Combine(root, "hygiene-proxy-remnant.dat");
+            var hygiene = new Aeg.Core.Checks.HostHygieneInspector(
+                () => new(hygieneState, ["verge-mihomo"], [new(7897, true)], [], new(0, 0, []), 0, "time.windows.com,0x9", "CN", "zh-CN"),
+                () => hygieneState,
+                _ => hygieneState = hygieneState with { ProxyServer = null, AutoConfigUrl = null },
+                p => hygieneState = new(false, p.ProxyServer, p.ProxyOverride, p.AutoConfigUrl, false),
+                hygieneBackup);
+            var hCfg = Config(pipe: "pipe", port: 7901); hCfg.Egress.AllowedCountries = ["US"];
+            var hBefore = hygiene.Inspect(hCfg);
+            var hJson = JsonSerializer.Serialize(hBefore);
+            var hClear = hygiene.ClearInactiveProxyRemnant();
+            var clearedServer = hygieneState.ProxyServer;
+            var hAfter = hygiene.Inspect(hCfg);
+            var hRestore = hygiene.RestoreProxyRemnant();
+            Check("W70 host hygiene detects exposures, redacts values, and backs up/restores proxy remnant",
+                hBefore.HighCount == 1 && hBefore.MediumCount == 2
+                && !hJson.Contains("127.0.0.1:7897", StringComparison.Ordinal)
+                && hClear.Ok && clearedServer is null && File.Exists(hygieneBackup)
+                && hAfter.Items.Any(i => i.Id == "proxy-remnant" && i.CanRestore && !i.CanClear)
+                && hRestore.Ok && hygieneState.ProxyServer == "127.0.0.1:7897"
+                && Aeg.Core.WebUi.CommandSchema.ValidateArgs(Aeg.Core.WebUi.UiCommandKind.GetHostHygiene, new Dictionary<string, string>(), out _));
+
+            // W71：旧配置默认网段平滑升级至 5 个官方独占网段（不含共享云 34.8.0.0/16），且 KYC/反欺诈辅助域名受保护防误拦。
+            var legacyCfgPath = Path.Combine(root, "legacy-guard.config.json");
+            var legacyCfg = Config(pipe: "pipe", port: 7901);
+            legacyCfg.Dns.BlockedCidrs = ["160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48"];
+            legacyCfg.Dns.AdditionalBlockedDomains = ["claudemcpcontent.com"];
+            File.WriteAllText(legacyCfgPath, JsonSerializer.Serialize(legacyCfg, Aeg.Core.GuardConfig.JsonOptions));
+            var migratedCfg = Aeg.Core.GuardConfig.Load(legacyCfgPath);
+            Check("W71 legacy config migrates exclusive Anthropic ranges and protects KYC/fraud hosts",
+                !migratedCfg.Dns.BlockedCidrs.Contains("160.79.104.0/23")
+                && !migratedCfg.Dns.BlockedCidrs.Contains("34.8.0.0/16")
+                && Aeg.Core.Policy.FirewallPolicy.AnthropicRanges.All(r => migratedCfg.Dns.BlockedCidrs.Contains(r))
+                && migratedCfg.Dns.AdditionalBlockedDomains.Contains("clau.de")
+                && !Aeg.Core.Monitor.HostRoutePolicy.CanOverride(migratedCfg, "withpersona.com", out _, out _)
+                && !Aeg.Core.Monitor.HostRoutePolicy.CanOverride(migratedCfg, "siftscience.com", out _, out _)
+                && !Aeg.Core.Monitor.HostRoutePolicy.CanOverride(migratedCfg, "hcaptcha.com", out _, out _));
         }
         finally { try { Directory.Delete(root, recursive: true); } catch { } }
     }

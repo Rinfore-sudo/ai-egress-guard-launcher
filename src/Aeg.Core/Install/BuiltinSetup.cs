@@ -8,9 +8,36 @@ public sealed record DraftImportResult(bool Ok, int NodeCount, string Message);
 
 public static class BuiltinSetup
 {
+    /// <summary>无感迁移旧版 aeg-mihomo.exe 至中性文件名 aeg-netcore.exe，避免升级首启误触发重装闭门隔离。</summary>
+    public static void MigrateLegacyCoreBinary(string dataDir)
+    {
+        try
+        {
+            var paths = BuiltinPaths.For(dataDir);
+            if (File.Exists(paths.Exe) || !File.Exists(paths.LegacyExe)) return;
+            if (!CoreRelease.Verify(paths.LegacyExe, CoreRelease.Expected)) return;
+            var staging = paths.Exe + ".mig-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.Copy(paths.LegacyExe, staging, overwrite: true);
+                if (!CoreRelease.Verify(staging, CoreRelease.Expected)) return;
+                File.Move(staging, paths.Exe, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(paths.Exe)) { }
+            finally { try { if (File.Exists(staging)) File.Delete(staging); } catch { } }
+            try { File.Delete(paths.LegacyExe); } catch { }
+        }
+        catch { }
+    }
+
     public static bool NeedsCoreReinstall(GuardConfig config, string dataDir)
-        => config.Clash.Mode == "builtin" && (!CoreRelease.Verify(BuiltinPaths.For(dataDir).Exe, CoreRelease.Expected)
-            || !File.Exists(BuiltinPaths.For(dataDir).Config));
+    {
+        if (config.Clash.Mode != "builtin") return false;
+        if (File.Exists(BuiltinPaths.For(dataDir).LegacyExe)) MigrateLegacyCoreBinary(dataDir);
+        var paths = BuiltinPaths.For(dataDir);
+        return (!CoreRelease.Verify(paths.Exe, CoreRelease.Expected) && !CoreRelease.Verify(paths.LegacyExe, CoreRelease.Expected))
+            || !File.Exists(paths.Config);
+    }
 
     // Reuse the normal generation transaction: it installs the packaged core, builds the
     // runtime from the saved subscription and config, and starts with the gate closed.

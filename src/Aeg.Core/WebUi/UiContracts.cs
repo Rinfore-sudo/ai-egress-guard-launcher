@@ -26,7 +26,8 @@ public enum UiCommandKind
     SetCodePrivacy, SetFailoverMode, WizardBack,
     GetCodeSessions, GetCodeTranscript, LaunchCodeProject,
     GetCodeConfig, SaveCodePreset, ApplyCodePreset, RestoreCodePreset,
-    GetCodeEnvironment, ClearCodeEnvironment, RestoreCodeEnvironment, SetCodeConfigItem
+    GetCodeEnvironment, ClearCodeEnvironment, RestoreCodeEnvironment, SetCodeConfigItem,
+    GetHostHygiene, ClearHostProxyRemnant, RestoreHostProxyRemnant
 }
 
 public enum ProtectionState { NotSetUp, Checking, Protected, NeedsAttention, Disconnected, Isolated }
@@ -110,7 +111,7 @@ public static class CommandSchema
     private static readonly ArgRule[] CodePresetIdArgs = { new("id", true, 32, @"\A[0-9a-f]{32}\z") };
     private static readonly ArgRule[] CodeEnvironmentArgs =
     {
-        new("key", true, 24, @"\A(?:ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|ALL_PROXY|HTTP_PROXY|HTTPS_PROXY|NO_PROXY)\z")
+        new("key", true, 32, @"\A(?:ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|ALL_PROXY|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|NPM_CONFIG_REGISTRY|PIP_INDEX_URL|UV_INDEX_URL|GOPROXY|RUSTUP_DIST_SERVER|RUSTUP_UPDATE_ROOT|ELECTRON_MIRROR)\z")
     };
     private static readonly ArgRule[] CodeConfigItemArgs =
     {
@@ -183,7 +184,8 @@ public static class CommandSchema
         UiCommandKind.CheckKyc or UiCommandKind.CancelKyc or UiCommandKind.OpenAccountLogin
             or UiCommandKind.GetNewHosts or UiCommandKind.OpenNewHostsDir or UiCommandKind.RefreshIpAdvice
             or UiCommandKind.GetCodeSessions or UiCommandKind.GetCodeConfig or UiCommandKind.RestoreCodePreset
-            or UiCommandKind.GetCodeEnvironment => NoArgs,
+            or UiCommandKind.GetCodeEnvironment or UiCommandKind.GetHostHygiene
+            or UiCommandKind.ClearHostProxyRemnant or UiCommandKind.RestoreHostProxyRemnant => NoArgs,
         _ => NoArgs
     };
 

@@ -14,7 +14,7 @@ public static class ToolPrograms
         else if (path.IndexOfAny([',', '\r', '\n']) >= 0) reason = "路径不能包含逗号或换行";
         else if (HasUnsafeScriptPath(path)) reason = UnsafeScriptPathText;
         else if (config.Mihomo.ProtectedProcessPatterns.Any(p => Regex.IsMatch(path, p, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)))) reason = "不能添加受保护的程序";
-        else if (new[] { "AegLauncher.exe", "aeg.exe", "aeg-mihomo.exe", Path.GetFileName(config.Clash.MihomoExe) }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+        else if (new[] { "AegLauncher.exe", "aeg.exe", Clash.BuiltinPaths.CoreExeName, Clash.BuiltinPaths.LegacyCoreExeName, Path.GetFileName(config.Clash.MihomoExe) }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
             || Path.GetFullPath(path).StartsWith(Path.GetFullPath(BrowserManager.BrowserRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) reason = "不能添加保护器、内核或专用浏览器程序";
         else if (config.Mihomo.ToolsPrograms.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) reason = "程序已经在列表中";
         else if (config.Mihomo.ToolsPrograms.Count >= 20) reason = "最多添加 20 个程序";

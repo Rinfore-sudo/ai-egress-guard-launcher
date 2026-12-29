@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  var USER_KEYS = /^(ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY)$/;
+  var USER_KEYS = /^(ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|NPM_CONFIG_REGISTRY|PIP_INDEX_URL|UV_INDEX_URL|GOPROXY|RUSTUP_DIST_SERVER|RUSTUP_UPDATE_ROOT|ELECTRON_MIRROR)$/;
 
   function text(value, fallback) {
     return typeof value === 'string' && value.trim() ? value : fallback;

@@ -298,7 +298,7 @@ public static class TransportFactory
             throw new InvalidOperationException("no controller transport configured");
         }
         var identity = Clash.CoreHost.ReadIdentity(config) ?? throw new InvalidOperationException("内核身份未通过校验");
-        return new PipeTransport("aeg-mihomo", null, TimeSpan.FromSeconds(2), connectTimeoutMs: 1000, identity: identity);
+        return new PipeTransport(identity.PipeName, config.ResolveSecret(), TimeSpan.FromSeconds(2), connectTimeoutMs: 1000, identity: identity);
     }
 }
 

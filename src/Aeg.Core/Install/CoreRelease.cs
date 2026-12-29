@@ -57,7 +57,7 @@ public static class CoreRelease
         cancel.ThrowIfCancellationRequested();
         var directory = Path.Combine(dataDir, "core", "versions", hash.ToUpperInvariant());
         Directory.CreateDirectory(directory);
-        var target = Path.Combine(directory, "aeg-mihomo.exe");
+        var target = Path.Combine(directory, Clash.BuiltinPaths.CoreExeName);
         var expected = new CoreReleaseInfo("local", "windows-x64", "", hash, "", "");
         if (Verify(target, expected, cancel)) return target;
         var staging = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");

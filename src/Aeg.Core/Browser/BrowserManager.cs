@@ -15,7 +15,7 @@ namespace Aeg.Core.Browser;
 /// </summary>
 public static class BrowserManager
 {
-    public const string EsrProductUrl = "https://download.mozilla.org/?product=firefox-esr-latest&os=win64&lang=zh-CN";
+    public const string EsrProductUrl = "https://download.mozilla.org/?product=firefox-esr-latest&os=win64&lang=en-US";
 
     public static string BundledInstaller => Path.Combine(AppContext.BaseDirectory, "redist", "firefox-esr-setup.exe");
 

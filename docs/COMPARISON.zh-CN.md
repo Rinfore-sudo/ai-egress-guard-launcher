@@ -68,6 +68,20 @@
 
 对 Desktop 使用[标准配置文件口径](https://py.sdk.modelcontextprotocol.io/get-started/real-host/)，不能靠文件位置猜测 MSIX 实际读取范围。对个人普通 Skills 使用[文档化设置](https://code.claude.com/docs/en/skills#override-skill-visibility-from-settings)，还原本工具变更前状态。Code MCP 的[按项目停用](https://code.claude.com/docs/en/mcp#disable-a-server-without-removing-it)不是全局字段；不通过编辑账户状态文件推断有效开关。
 
+## 6. 桌面环境工作台与附加软件隔离对照（1）
+
+补充核对日期：2026-12-29。针对 Windows 下的 **Claude Desktop（附加软件 / Electron 桌面端）** 隔离路线，审阅 [Envara（境舱）v1.3.3](https://github.com/ByZain/Envara)（MIT，源码规模约 812 个自有文件 / 12.18 MB，含 `third_party/browseforge` 138 个文件 / 1.20 MB）公开仓库的 `README.md`、`docs/capability-matrix.md`、`docs/user-guide.md` 及 `native/windows-privacy-hook/*.cpp` 后，按真实边界整理如下（未安装运行，未做真机封号对照）：
+
+| 维度 | Envara v1.3.3（附加软件路线） | Aegis · Clavis（Desktop 路线） |
+| --- | --- | --- |
+| **进程完整性与沙箱** | 强制给受管 Chromium/Electron 传递 `--no-sandbox`（关闭内部渲染器沙箱），重定向 `UserData`/`Home`/`Cache`/`Temp`，并在 `CreateProcessW` 创建子进程时挂起注入用户态 `EnvaraPrivacyHook.dll` 改写模块 IAT（含 `link_hooks.cpp` 劫持 `ShellExecute*`）。 | **保持官方完整签名二进制与 Electron 原生沙箱开启，零 DLL 注入、零 IAT 篡改**，默认保留官方 `userData` 目录；OAuth 回调经首页「粘贴登录链接」与专用浏览器完成。 |
+| **网络接管与分流** | Windows 启用用户态 Wintun 虚拟网卡（`EnvaraWinTunRouter`）+ Job Object + 动态 WFP（仅 IPv4 TCP 经认证 SOCKS5，阻断 UDP/IPv6），默认应用「中国大陆智能分流」（需手动切严格模式）。 | **零虚拟网卡**（`tun.enable = false`）；`--proxy-server=http://127.0.0.1:7901 --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp` + 持久化防火墙 `AEG-B4/B6`（非回环 IPv4/IPv6 全拦）+ `AEG-ANTHROPIC` 全局独占网段阻断 + 系统级 NRPT，**100% 全流量单出口，零分流双 IP 风险**。 |
+| **面对原生硬件与环境采集** | 通过 IAT Hook 伪造约 25 个常规 Win32 API（注册表、网卡 MAC、WinHTTP 代理、语言/时区/计算机名、Wi-Fi），但未覆盖 TPM 2.0（`Tbsip_Submit_Command`）、`CPUID` 指令、SMBIOS/ACPI 固件表（`GetSystemFirmwareTable`）、磁盘/显卡硬件 ID、监听 TCP 端口表（`GetExtendedTcpTable`）及根证书枚举（`CertEnumCertificatesInStore`），也未隐藏 Wintun 虚拟网卡本身。 | 不做进程内虚假 API 欺骗；采取**真机时区门禁同步 + `--lang=<locale>` 对齐 + 自带内核/控制管道去 `mihomo` 特征（`aeg-netcore.exe` / `aeg-ctl-<hex>`）+ 全脱敏本机卫生体检与关闭态注册表代理残留清理 + 子进程剥离国内镜像源**，并在界面诚实标注三端真实隔离等级。 |
+| **内嵌子进程与防误连** | 附加软件文档明确不承诺反作弊或硬件身份隐藏，受管会话会关闭嵌套沙箱。 | `DesktopUpdateClassifier` 校验 MSIX/Squirrel 主程序与内嵌 `Claude-Data\...\claude.exe` 代码签名及防火墙覆盖，启动环境同步注入 `HTTPS_PROXY` 并临时剥离国内包管理镜像源变量。 |
+| **代码体量与审计面** | 跨 Windows/macOS 双平台、3 种指纹浏览器适配与双套 Go 路由器，全仓约 1,077 个文件（折合 30 万行以上）。 | 聚焦 Windows + 单一已核验出口链路，自有代码 258 个生产文件约 5.6 万行（含测试共 364 个文件约 7.2 万行），结构紧凑便于独立审计。 |
+
+**取舍：**在存在原生模块枚举自身已加载 DLL（如 `EnumProcessModules`）与检查非标 `userData` / 启动参数的客户端里，叠加 `--no-sandbox` 与未隐藏的用户态 Hook DLL 既拦不全底层硬件与端口采集，反而会主动引入「篡改 + 矛盾画像」风险。因此 Aegis 在 Claude Desktop 上坚持**零注入、零虚拟网卡、单出口硬封锁、环境卫生对齐**，并把高隔离/多账号需求诚实引导至具备浏览器物理内容沙箱的专用 Firefox ESR 或原生无 Desktop 设备采集模块的 Claude Code CLI。
+
 ## Aegis 的优势与边界
 
 - 项目的区别是把**指定 Claude 客户端的固定 7901、受管工具 7903、Windows 防火墙、NRPT、DNS 负控制和闭门恢复**组合成一条工作流。不是说上表项目无法配置出同类策略，也不是全机防火墙的替代品。

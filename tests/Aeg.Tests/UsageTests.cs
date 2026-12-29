@@ -174,14 +174,14 @@ internal static partial class Program
             Aeg.Core.Policy.FirewallPolicy.BuildQuarantine(apps).Count(r => r.Name == Aeg.Core.Policy.FirewallPolicy.AnthropicRuleName) == 1);
         Aeg.Core.Policy.FirewallPolicy.CoverageRule Read(string program, params string[] remote) => new(Aeg.Core.Policy.FirewallPolicy.AnthropicRuleName, program, "Outbound", "Block", true, remote);
         Check("W42 COM readback (no program, mask form) counts as the rule",
-            Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("Any", "160.79.104.0/255.255.254.0", "153.61.224.0/255.255.252.0", "2607:6bc0::/48")])
-            && Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("", "160.79.104.0-160.79.105.255", "153.61.224.0-153.61.227.255", "2607:6bc0::-2607:6bc0:0:ffff:ffff:ffff:ffff:ffff")]));
+            Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("Any", "160.79.104.0/255.255.248.0", "153.61.208.0/255.255.240.0", "153.61.224.0/255.255.252.0", "2607:6bc0::/48", "2607:6bc0:11::/48")])
+            && Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("", "160.79.104.0-160.79.111.255", "153.61.208.0-153.61.223.255", "153.61.224.0-153.61.227.255", "2607:6bc0::-2607:6bc0:0:ffff:ffff:ffff:ffff:ffff", "2607:6bc0:11::-2607:6bc0:11:ffff:ffff:ffff:ffff:ffff")]));
         Check("W42 a rule tied to one program or missing a range is not the rule",
-            !Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read(@"C:\x.exe", "160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48")])
-            && !Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("Any", "160.79.104.0/23", "2607:6bc0::/48")])
+            !Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read(@"C:\x.exe", "160.79.104.0/21", "153.61.208.0/20", "153.61.224.0/22", "2607:6bc0::/48", "2607:6bc0:11::/48")])
+            && !Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([Read("Any", "160.79.104.0/21", "2607:6bc0::/48")])
             && !Aeg.Core.Policy.FirewallPolicy.HasAnthropicRule([]));
         Check("W42 readback match treats a missing program as every program",
-            Aeg.Core.Policy.FirewallNativeRules.Matches(Read("Any", "160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48") with { Profiles = int.MaxValue }, rule!));
+            Aeg.Core.Policy.FirewallNativeRules.Matches(Read("Any", "160.79.104.0/21", "153.61.208.0/20", "153.61.224.0/22", "2607:6bc0::/48", "2607:6bc0:11::/48") with { Profiles = int.MaxValue }, rule!));
         var missingRule = new Aeg.Core.CheckResult { Id = "PF-10", Title = "防火墙规则覆盖当前可执行文件路径", Status = Aeg.Core.CheckStatus.Fail, Detail = Aeg.Core.Checks.Preflight.AnthropicRuleMissingDetail };
         Check("W42 missing rule: plain headline, fixed by writing the rules (one Windows prompt)",
             Aeg.Core.Checks.LaunchFlow.ProblemTitle(missingRule) == "防火墙要补一条新规则（不会泄露）"
@@ -201,6 +201,12 @@ internal static partial class Program
         Check("W40 user.js keeps other prefs and replaces only its own block", again.Contains("user_pref(\"a\", 1);") && again.Contains("\"en-US, en\"")
             && !again.Contains("zh-TW, zh\"") && again.Split(Aeg.Core.Browser.BrowserLanguage.BeginMarker).Length == 2);
         Check("W40 language value cannot break out of the pref string", !Aeg.Core.Browser.BrowserLanguage.Merge(null, "x\"); user_pref(\"evil\", 1").Contains("\"evil\""));
+        Check("W70 user.js aligns Intl locale and disables OS locale fallback",
+            again.Contains("user_pref(\"intl.regional_prefs.use_os_locales\", false);")
+            && again.Contains("user_pref(\"intl.locale.requested\", \"en-US\");")
+            && again.Contains("user_pref(\"javascript.use_us_english_locale\", true);")
+            && Aeg.Core.Browser.BrowserLanguage.PrimaryLocaleFor("Asia/Taipei") == "zh-TW"
+            && Aeg.Core.Browser.BrowserLanguage.PrimaryLocaleFor("Asia/Tokyo") == "en-US");
     }
 
     private static void TestStartupGuards()

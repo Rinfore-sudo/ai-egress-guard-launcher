@@ -44,7 +44,7 @@ public static class LogStream
                     return (await PipeTransport.ConnectCheckedAsync(PipeDiscovery.Candidates(config.Mihomo.ControllerPipe!),
                         p => Win.PipeIdentity.CheckVergeCore(p, dirs), 5000, ct).ConfigureAwait(false)).Pipe;
                 }
-                var pipe = new NamedPipeClientStream(".", "aeg-mihomo", PipeDirection.InOut, PipeOptions.Asynchronous);
+                var pipe = new NamedPipeClientStream(".", identity.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 try
                 {
                     await pipe.ConnectAsync(5000, ct).ConfigureAwait(false);
@@ -60,7 +60,7 @@ public static class LogStream
             if (!baseUri.IsLoopback) throw new InvalidOperationException("controller must be loopback");
         }
         using var client = new HttpClient(handler) { BaseAddress = baseUri, Timeout = Timeout.InfiniteTimeSpan };
-        var secret = config.Clash.Mode == "builtin" ? null : config.ResolveSecret();
+        var secret = config.ResolveSecret();
         if (!string.IsNullOrEmpty(secret)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         using var response = await client.GetAsync("/logs?level=info", HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();

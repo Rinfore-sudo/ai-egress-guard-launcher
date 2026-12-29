@@ -130,6 +130,12 @@ internal static partial class Program
             HostRoutePolicy.ResolveEffectiveAction(cfg, "claude.ai", out var over1, out _) == "claude" && over1
             && HostRoutePolicy.ResolveEffectiveAction(cfg, "cdn-ok.example", out var over2, out _) == "tools" && !over2
             && HostRoutePolicy.ResolveEffectiveAction(cfg, "telemetry.example", out var over3, out _) == "reject" && !over3);
+        // W70：验证、支付与核心特性风控域名禁止手动改为拒绝，历史误配自动回退走保护出口。
+        Check("W70 B8 protects challenge, statsig, and stripe auxiliary domains",
+            !HostRoutePolicy.CanOverride(cfg, "challenges.cloudflare.com", out _, out _)
+            && !HostRoutePolicy.CanOverride(cfg, "api.statsigapi.net", out _, out _)
+            && !HostRoutePolicy.CanOverride(cfg, "js.stripe.com", out _, out _)
+            && HostRoutePolicy.ResolveEffectiveAction(cfg, "challenges.cloudflare.com", out _, out _) == "claude");
 
         // NewHostsTable 精确域名、多 user 合并、无域名计数与 5000 上限
         var tempDir = Path.Combine(Path.GetTempPath(), "aeg-w32-newhosts-" + Guid.NewGuid().ToString("N"));
@@ -189,7 +195,7 @@ internal static partial class Program
         var cfg = Bootstrap.CreateBuiltinDraft("");
         cfg.Mihomo.PinnedEgress = "fixture";
         var cidrs = cfg.Dns.EffectiveBlockedCidrs();
-        Check("W32 C3 default CIDRs populated", cidrs.Contains("160.79.104.0/23") && cidrs.Contains("2607:6bc0::/48"));
+        Check("W32 C3 default CIDRs populated", cidrs.Contains("160.79.104.0/21") && cidrs.Contains("153.61.208.0/20") && cidrs.Contains("2607:6bc0::/48") && cidrs.Contains("2607:6bc0:11::/48"));
 
         var nodes = ClashSubscription.Parse("proxies: [{name: fixture, type: socks5, server: 192.0.2.1, port: 1080}]");
         var nonB8Yaml = BuiltinConfig.Build(cfg, nodes);
@@ -197,7 +203,7 @@ internal static partial class Program
         var nonB8Listeners = ((YamlSequenceNode)nonB8Root["listeners"]).Children.Cast<YamlMappingNode>().ToArray();
         Check("W32 non-B8 builtin pins 7901 and adds C3 CIDRs",
             Value(nonB8Listeners[0]["proxy"]) == ClashProvisioner.ProtectedGroupName
-            && Values(nonB8Root["rules"]).Any(r => r == "IP-CIDR,160.79.104.0/23,REJECT,no-resolve")
+            && Values(nonB8Root["rules"]).Any(r => r == "IP-CIDR,160.79.104.0/21,REJECT,no-resolve")
             && Values(nonB8Root["rules"]).Any(r => r == "IP-CIDR6,2607:6bc0::/48,REJECT,no-resolve"));
 
         cfg.Traffic.HostRoutes =

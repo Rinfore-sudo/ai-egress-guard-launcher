@@ -23,11 +23,30 @@ public sealed record LaunchOutcome(LaunchResult Result, string Detail, int? Proc
 /// </summary>
 public static class AppLauncher
 {
+    /// <summary>启动 Claude 子进程（Desktop MCP / Node / Flutter / Code）时临时剥离的国内开发镜像源环境变量（不修改用户全局环境）。</summary>
+    public static readonly IReadOnlyList<string> SanitizedMirrorVariables =
+    [
+        "NPM_CONFIG_REGISTRY",
+        "YARN_REGISTRY",
+        "PNPM_REGISTRY",
+        "PIP_INDEX_URL",
+        "PIP_EXTRA_INDEX_URL",
+        "UV_INDEX_URL",
+        "GOPROXY",
+        "RUSTUP_DIST_SERVER",
+        "RUSTUP_UPDATE_ROOT",
+        "ELECTRON_MIRROR",
+        "CNPM_REGISTRY",
+        "PUB_HOSTED_URL",
+        "FLUTTER_STORAGE_BASE_URL"
+    ];
+
     public static IDictionary<string, string> BuildClaudeEnvironment(IDictionary<string, string> current, int port, CodePrivacyEnv privacy)
     {
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in current) env[pair.Key] = pair.Value;
         env.Remove("ALL_PROXY");
+        foreach (var mirror in SanitizedMirrorVariables) env.Remove(mirror);
         env.Remove("HTTPS_PROXY"); env.Remove("HTTP_PROXY"); env.Remove("NO_PROXY");
         env["HTTPS_PROXY"] = env["HTTP_PROXY"] = $"http://127.0.0.1:{port}";
         env["NO_PROXY"] = "localhost,127.0.0.1,::1";
@@ -38,12 +57,19 @@ public static class AppLauncher
     }
 
     /// <summary>Chromium flags that pin every request to our dedicated inbound listener and disable UDP/QUIC bypass.</summary>
-    public static string DesktopProxyArguments(int listenerPort)
-        => $"--proxy-server=http://127.0.0.1:{listenerPort} " +
-           "--disable-quic " +
-           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+    public static string DesktopProxyArguments(int listenerPort, string? lang = null)
+    {
+        var args = $"--proxy-server=http://127.0.0.1:{listenerPort} " +
+                   "--disable-quic " +
+                   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+        if (IsSafeLangTag(lang)) args += $" --lang={lang}";
+        return args;
+    }
 
-    public static LaunchOutcome LaunchDesktop(GuardConfig config, List<ResolvedApp> apps, bool restartIfRunning)
+    private static bool IsSafeLangTag(string? lang)
+        => lang is { Length: >= 2 and <= 16 } && lang.All(c => char.IsAsciiLetter(c) || c == '-');
+
+    public static LaunchOutcome LaunchDesktop(GuardConfig config, List<ResolvedApp> apps, bool restartIfRunning, string? exitIanaTimeZone = null)
     {
         var desktop = apps.FirstOrDefault(a => a.Kind == "claude-desktop");
         if (desktop is null || !desktop.Found)
@@ -86,7 +112,9 @@ public static class AppLauncher
             var current = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                 .ToDictionary(e => (string)e.Key, e => (string)e.Value!);
             var env = BuildClaudeEnvironment(current, config.Mihomo.ProtectedListener.Port, config.CodePrivacyEnv);
-            var result = ProcessStarter.Start(exe, DesktopProxyArguments(config.Mihomo.ProtectedListener.Port),
+            var lang = string.IsNullOrWhiteSpace(exitIanaTimeZone) ? null : Browser.BrowserLanguage.PrimaryLocaleFor(exitIanaTimeZone);
+            if (string.Equals(lang, "zh-CN", StringComparison.OrdinalIgnoreCase)) lang = null;
+            var result = ProcessStarter.Start(exe, DesktopProxyArguments(config.Mihomo.ProtectedListener.Port, lang),
                 Path.GetDirectoryName(exe) ?? "", env);
             return result.ErrorCode != 0
                 ? new LaunchOutcome(LaunchResult.Failed, $"启动失败，错误码 {result.ErrorCode}")
@@ -146,6 +174,8 @@ public static class AppLauncher
         var code = config.CodePrivacyEnv;
         var sb = new System.Text.StringBuilder();
         sb.Append("set \"ALL_PROXY=\" && ");
+        foreach (var mirror in SanitizedMirrorVariables)
+            sb.Append($"set \"{mirror}=\" && ");
         sb.Append($"set \"HTTPS_PROXY={proxy}\" && ");
         sb.Append($"set \"HTTP_PROXY={proxy}\" && ");
         sb.Append("set \"NO_PROXY=127.0.0.1,localhost,::1\"");

@@ -152,14 +152,35 @@ public static class CoreHost
             Owners.TryRemove(Key(config), out _);
         }
     }
+    internal static bool IsManagedCoreProcessName(string? name)
+        => name is not null
+           && (name.Equals("aeg-netcore", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsManagedPipeName(string? name, string? configuredPipe = null)
+        => !string.IsNullOrWhiteSpace(name)
+           && (name.Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)
+               || name.StartsWith("aeg-ctl-", StringComparison.OrdinalIgnoreCase)
+               || (!string.IsNullOrWhiteSpace(configuredPipe) && name.Equals(configuredPipe, StringComparison.OrdinalIgnoreCase)));
+
+    internal static string ActivePipeName(GuardConfig config)
+        => string.IsNullOrWhiteSpace(config.Mihomo.ControllerPipe) ? "aeg-mihomo" : config.Mihomo.ControllerPipe!;
+
+    private static bool AnyPipe(Func<string, bool> predicate)
+        => Directory.GetFiles(@"\\.\pipe\").Any(p => predicate(Path.GetFileName(p)));
+
     public static CoreIdentity? ReadIdentity(GuardConfig config)
     {
         if (config.Clash.Mode != "builtin") return null;
         try
         {
             var identity = JsonSerializer.Deserialize<CoreIdentity>(File.ReadAllBytes(IdentityPath));
-            if (identity is null || identity.PipeName != "aeg-mihomo"
-                || !string.Equals(Path.GetFullPath(identity.ExePath), BuiltinPaths.For(DataDir).Exe, StringComparison.OrdinalIgnoreCase)
+            var paths = BuiltinPaths.For(DataDir);
+            var fullExe = identity is null ? "" : Path.GetFullPath(identity.ExePath);
+            var exeMatches = string.Equals(fullExe, paths.Exe, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fullExe, paths.LegacyExe, StringComparison.OrdinalIgnoreCase);
+            if (identity is null || !GuardConfig.IsValidBuiltinPipeName(identity.PipeName)
+                || !exeMatches
                 || !CoreRelease.Verify(identity.ExePath, CoreRelease.Expected) || !PipeIdentity.ProcessMatches(identity)) return null;
             return identity;
         }
@@ -226,7 +247,7 @@ public static class CoreHost
     }
 
     /// <summary>
-    /// 若存在已验真（路径与 SHA-256 完全匹配受管内核）的孤儿 aeg-mihomo 进程占用了命名管道，
+    /// 若存在已验真（路径与 SHA-256 完全匹配受管内核）的孤儿自带内核进程占用了命名管道，
     /// 安全终止并等待管道释放；绝不触碰任何第三方或哈希不匹配的进程。
     /// </summary>
     internal static void CleanupOrphanedBuiltinCore(GuardConfig config)
@@ -238,17 +259,22 @@ public static class CoreHost
         }
         try
         {
-            var expectedExe = BuiltinPaths.For(DataDir).Exe;
-            if (!CoreRelease.Verify(expectedExe, CoreRelease.Expected)) return;
+            var paths = BuiltinPaths.For(DataDir);
+            var verifiedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (CoreRelease.Verify(paths.Exe, CoreRelease.Expected)) verifiedPaths.Add(Path.GetFullPath(paths.Exe));
+            if (CoreRelease.Verify(paths.LegacyExe, CoreRelease.Expected)) verifiedPaths.Add(Path.GetFullPath(paths.LegacyExe));
+            if (verifiedPaths.Count == 0) return;
+            var targetPipe = ActivePipeName(config);
             var killedAny = false;
-            foreach (var p in Process.GetProcessesByName("aeg-mihomo"))
+            foreach (var procName in new[] { "aeg-netcore", "aeg-mihomo" })
+            foreach (var p in Process.GetProcessesByName(procName))
             {
                 using (p)
                 {
                     try
                     {
                         var path = TcpOwners.ImagePath(p);
-                        if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(expectedExe), StringComparison.OrdinalIgnoreCase))
+                        if (!verifiedPaths.Contains(Path.GetFullPath(path)))
                             continue;
                         if (!p.HasExited)
                         {
@@ -266,7 +292,7 @@ public static class CoreHost
                 var deadline = Stopwatch.StartNew();
                 while (deadline.Elapsed < TimeSpan.FromSeconds(3))
                 {
-                    if (!Directory.GetFiles(@"\\.\pipe\").Any(p => Path.GetFileName(p).Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)))
+                    if (!AnyPipe(n => IsManagedPipeName(n, targetPipe)))
                         break;
                     Thread.Sleep(100);
                 }
@@ -311,7 +337,7 @@ public static class CoreHost
         // A stale/malformed identity cannot establish that its process has exited.
         if (!File.Exists(IdentityPath))
         {
-            try { return !Directory.GetFiles(@"\\.\pipe\").Any(p => Path.GetFileName(p).Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)); }
+            try { return !AnyPipe(n => IsManagedPipeName(n, config.Mihomo.ControllerPipe)); }
             catch { return false; }
         }
         try
@@ -336,11 +362,11 @@ public static class CoreHost
                 catch (InvalidOperationException) { } // Process exited during enumeration.
                 catch (System.ComponentModel.Win32Exception)
                 {
-                    if (process.ProcessName.Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)) return false;
+                    if (IsManagedCoreProcessName(process.ProcessName)) return false;
                 }
             }
             return NoUninstallCore(config, dataDir, paths, TcpOwners.ReadListeners(resolveIdentity: false),
-                Directory.GetFiles(@"\\.\pipe\").Any(p => Path.GetFileName(p).Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)));
+                AnyPipe(n => IsManagedPipeName(n, config.Mihomo.ControllerPipe)));
         }
         catch { return false; }
     }
@@ -357,11 +383,12 @@ public static class CoreHost
     {
         if (!HasLocalOwner(config)) return HostResult.Failure("owner-required");
         if (Processes.ContainsKey(Key(config))) return HostResult.Failure("already-running");
+        var pipeName = ActivePipeName(config);
         // 清理异常关机留下的同路径、同哈希孤儿自带内核；若是未知第三方占用该管道，仍严格拒绝。
-        if (Directory.GetFiles(@"\\.\pipe\").Any(p => Path.GetFileName(p).Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)))
+        if (AnyPipe(n => IsManagedPipeName(n, pipeName)))
             CleanupOrphanedBuiltinCore(config);
         // An existing fixed pipe must never receive commands before identity validation.
-        if (Directory.GetFiles(@"\\.\pipe\").Any(p => Path.GetFileName(p).Equals("aeg-mihomo", StringComparison.OrdinalIgnoreCase)))
+        if (AnyPipe(n => n.Equals(pipeName, StringComparison.OrdinalIgnoreCase)))
         {
             var pipeFail = HostResult.Failure("foreign-pipe");
             _lastStartFailure = pipeFail;
@@ -395,7 +422,7 @@ public static class CoreHost
             var process = owned.Process;
             using var stream = File.OpenRead(exe);
             var identity = new CoreIdentity(process.Id, process.StartTime.ToUniversalTime().Ticks, Path.GetFullPath(exe),
-                Convert.ToHexString(SHA256.HashData(stream)), "aeg-mihomo");
+                Convert.ToHexString(SHA256.HashData(stream)), pipeName);
             Processes[Key(config)] = new(identity, owned); owned = null;
             new FinalizeFiles().Write(IdentityPath, JsonSerializer.SerializeToUtf8Bytes(identity));
             config.Mihomo.RuntimeConfigPath = paths.Config;

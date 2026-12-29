@@ -82,7 +82,15 @@ internal sealed partial class GuardSession
                     if (!_controller.MarkLaunching()) return LaunchResult.Failed;
                     try
                     {
-                        var desktop = await Task.Run(() => AppLauncher.LaunchDesktop(_config, _controller.Apps, restartIfRunning: true));
+                        var exitZone = _controller.LastPreflight?.EgressTimeZone ?? _accountExitTimeZone;
+                        try
+                        {
+                            var hygiene = await Task.Run(() => new Aeg.Core.Checks.HostHygieneInspector().Inspect(_config));
+                            if (hygiene.HighCount > 0)
+                                Log($"防关联提示：检测到本机存在 {hygiene.HighCount} 项高暴露环境特征，原生 Desktop 可读取本机环境；若需强隔离建议使用「打开 Claude 网页」，详情见「设置 → 本机防关联与环境卫生体检」。");
+                        }
+                        catch { }
+                        var desktop = await Task.Run(() => AppLauncher.LaunchDesktop(_config, _controller.Apps, restartIfRunning: true, exitIanaTimeZone: exitZone));
                         Log(desktop.Detail);
                         result = desktop.Result;
                         if (desktop.Result != LaunchResult.Started) return desktop.Result;

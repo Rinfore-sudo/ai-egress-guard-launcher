@@ -12,6 +12,7 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
     private readonly ClaudeCodeSessions codeSessions = new();
     private readonly ClaudeInstructionPresets codePresets = new();
     private readonly CodeEnvironmentInspector codeEnvironment = new();
+    private readonly Aeg.Core.Checks.HostHygieneInspector hostHygiene = new();
     private readonly ClaudeConfigSwitches codeConfigSwitches = new();
     private Dictionary<string, string> codeConfigLabels = new(StringComparer.Ordinal);
     private readonly System.Threading.Timer timer;
@@ -77,7 +78,7 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
                 _ = Task.Run(() => ReadCodeSessions(command));
                 return;
             }
-            if (command.Kind is UiCommandKind.GetCodeConfig or UiCommandKind.GetCodeEnvironment)
+            if (command.Kind is UiCommandKind.GetCodeConfig or UiCommandKind.GetCodeEnvironment or UiCommandKind.GetHostHygiene)
             {
                 // 确认期间保留原扫描所依据的状态，不用后台新值更新待确认操作。
                 if (operating)
@@ -125,7 +126,7 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
             }
             if (operating || session.Snapshot.Busy is not null) { Reply(command, false, "当前操作尚未完成，请稍后再试"); return; }
             if (readingCodeConfig && (command.Kind is UiCommandKind.ClearCodeEnvironment or UiCommandKind.RestoreCodeEnvironment
-                or UiCommandKind.SetCodeConfigItem))
+                or UiCommandKind.SetCodeConfigItem or UiCommandKind.ClearHostProxyRemnant or UiCommandKind.RestoreHostProxyRemnant))
             { Reply(command, false, "正在读取本地配置，请等扫描结束后重试"); return; }
             Run(async () =>
             {
@@ -149,6 +150,10 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
                     case UiCommandKind.ClearCodeEnvironment:
                     case UiCommandKind.RestoreCodeEnvironment:
                         WriteCodeEnvironment(command);
+                        return;
+                    case UiCommandKind.ClearHostProxyRemnant:
+                    case UiCommandKind.RestoreHostProxyRemnant:
+                        WriteHostProxyRemnant(command);
                         return;
                     case UiCommandKind.SetCodeConfigItem:
                         WriteCodeConfigItem(command);
@@ -271,6 +276,8 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
         {
             if (command.Kind == UiCommandKind.GetCodeEnvironment)
                 result = MainMessages.CodeEnvironment(command.RequestId, codeEnvironment.Read(session.CodeProtectedListenerPort));
+            else if (command.Kind == UiCommandKind.GetHostHygiene)
+                result = MainMessages.HostHygiene(command.RequestId, hostHygiene.Inspect(session.Config));
             else
             {
                 var inventory = codeConfigSwitches.Read(session.CodeConfiguration);
@@ -351,6 +358,23 @@ internal sealed class MainWebBackend : IWizardBackend, IDisposable
             Reply(command, result.Ok, result.Message);
         }
         catch { Reply(command, false, "未能更新用户变量，请重新检查"); }
+    }
+
+    private void WriteHostProxyRemnant(UiCommand command)
+    {
+        var restore = command.Kind == UiCommandKind.RestoreHostProxyRemnant;
+        try
+        {
+            if (!confirm.Request(restore
+                    ? "仅在系统代理当前关闭时恢复之前备份的注册表代理地址记录（不会重新开启系统代理）。"
+                    : "先用当前用户密钥加密备份，再删除关闭态系统代理残留的地址与 PAC 记录（保留 ProxyEnable=0）。",
+                new GuardPrompt(restore ? "恢复系统代理残留备份？" : "备份并清除系统代理残留？",
+                    Warning: true, DefaultNo: true, OkText: restore ? "恢复备份" : "备份并清除")))
+            { Reply(command, false, "已取消，系统注册表未更改"); return; }
+            var result = restore ? hostHygiene.RestoreProxyRemnant() : hostHygiene.ClearInactiveProxyRemnant();
+            Reply(command, result.Ok, result.Message);
+        }
+        catch { Reply(command, false, "未能处理系统代理残留，请重新体检后再试"); }
     }
     internal void Send(string message) { lock (sync) { if (!disposed) post?.Invoke(message); } }
     internal void RequestLaunch(string target)

@@ -13,6 +13,7 @@
 <script src="assets/js/code-sessions.js" defer></script>
 <script src="assets/js/code-config.js" defer></script>
 <script src="assets/js/code-environment.js" defer></script>
+<script src="assets/js/host-hygiene.js" defer></script>
 <script src="assets/js/usage-insights.js" defer></script>
 <script src="assets/js/main.js" defer></script>
 </head>
@@ -176,7 +177,7 @@
       </div>
 
       <section class="accounts-view" id="accounts-view" hidden aria-label="多账号管理">
-        <p class="accounts-intro">每个账号有自己的网页登录和线路，互不串号。注意：Claude 仍可能认出是同一台电脑。</p>
+        <p class="accounts-intro">每个账号使用独立的专用浏览器资料夹和固定线路，沙箱隔绝本机硬件 ID 与本地端口扫描（推荐）。Claude Desktop 与独立 Code 具有原生系统权限、会暴露同一台电脑的硬件指纹（TPM / MachineGuid），多账号模式下仅限首个主账号使用。</p>
 
         <section class="account-banner is-recovering" id="accounts-recovering-banner" hidden aria-live="polite">
           <span class="account-banner-ic" aria-hidden="true"><i class="ti ti-shield-exclamation"></i></span>
@@ -459,6 +460,16 @@
           <div class="settings-actions">
             <button class="btn small" id="setting-reinstall-browser" type="button"><i class="ti ti-browser" aria-hidden="true"></i>重装 / 修复专用浏览器</button>
           </div>
+        </section>
+
+        <section class="settings-card" id="host-hygiene" aria-labelledby="host-hygiene-title">
+          <div class="code-config-head">
+            <h3 class="section-title" id="host-hygiene-title">本机防关联与环境卫生体检</h3>
+            <button class="btn small" id="host-hygiene-scan" type="button">立即体检</button>
+          </div>
+          <p class="settings-tip">只读检查宿主机中可能被原生 Claude Desktop 识别的并存代理、系统代理残留、TUN/Fake-IP 虚拟网卡、非公共自签名根证书、hosts 与区域/NTP。不回显敏感地址或证书指纹，不会自动修改其他软件或删除根证书；仅支持加密备份并清除关闭态的系统代理残留。</p>
+          <p class="settings-row-desc code-config-status" id="host-hygiene-status" role="status"></p>
+          <ul class="code-config-list" id="host-hygiene-items" aria-busy="false"></ul>
         </section>
 
         <section class="settings-card" id="code-environment" aria-labelledby="code-environment-title">

@@ -22,4 +22,7 @@ public static class MainMessages
 
     public static string CodeEnvironment(string requestId, object view) =>
         UiJson.Serialize(new { type = "codeEnvironment", requestId, view });
+
+    public static string HostHygiene(string requestId, object view) =>
+        UiJson.Serialize(new { type = "hostHygiene", requestId, view });
 }

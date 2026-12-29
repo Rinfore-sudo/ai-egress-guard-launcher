@@ -78,17 +78,20 @@ public static class BuiltinConfig
         if (config.Clash.Mode != "builtin") throw new InvalidOperationException("需要 builtin 模式");
         config.Validate();
         ReconcileToolsSelection(config, nodes);
+        var pipeName = string.IsNullOrWhiteSpace(config.Mihomo.ControllerPipe) ? "aeg-mihomo" : config.Mihomo.ControllerPipe;
         var root = new YamlMappingNode
         {
             { "mode", Text("rule") }, { "allow-lan", Flag(false) }, { "ipv6", Flag(false) },
             { "port", Number(0) }, { "socks-port", Number(0) }, { "mixed-port", Number(0) },
             { "redir-port", Number(0) }, { "tproxy-port", Number(0) },
-            { "external-controller-pipe", Text(@"\\.\pipe\aeg-mihomo") },
+            { "external-controller-pipe", Text(@"\\.\pipe\" + pipeName) },
             { "find-process-mode", Text("always") }, { "log-level", Text("warning") },
             { "tun", new YamlMappingNode { { "enable", Flag(false) } } },
             { "profile", new YamlMappingNode { { "store-selected", Flag(false) }, { "store-fake-ip", Flag(false) } } },
             { "proxies", new YamlSequenceNode(nodes.Nodes) }
         };
+        if (!string.IsNullOrEmpty(config.Mihomo.Secret))
+            root.Add("secret", Text(config.Mihomo.Secret));
         YamlMappingNode Group(string name, IEnumerable<string> members, bool rejectWhenEmpty = false)
         {
             var group = new YamlMappingNode

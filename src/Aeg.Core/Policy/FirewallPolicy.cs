@@ -48,9 +48,17 @@ public static class FirewallPolicy
     /// cover Claude's programs; the system resolver refuses Claude's names for everyone, but a program that
     /// connects to a hard-coded Anthropic IP would still get out directly. This one rule blocks that for
     /// every program (2026-11-17, user decision). The proxy core is unaffected: it connects to the proxy
-    /// node, never to Anthropic itself.
+    /// node, never to Anthropic itself. Verified via ARIN RDAP (AP-2440) and BGP AS399358; excludes shared
+    /// cloud blocks such as 34.8.0.0/16 (GOOGL-2).
     /// </summary>
-    public static readonly string[] AnthropicRanges = { "160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48" };
+    public static readonly string[] AnthropicRanges =
+    {
+        "160.79.104.0/21",
+        "153.61.208.0/20",
+        "153.61.224.0/22",
+        "2607:6bc0::/48",
+        "2607:6bc0:11::/48"
+    };
     public const string AnthropicRuleName = "AEG-ANTHROPIC";
     public const string AnyProgram = "Any";
     public static bool IsAnyProgram(string? program) => string.IsNullOrWhiteSpace(program) || program.Equals(AnyProgram, StringComparison.OrdinalIgnoreCase) || program == "*";
